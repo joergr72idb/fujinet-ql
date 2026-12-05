@@ -34,6 +34,10 @@ make test                     # everything automatic -> build/shot.png, build/lo
 Needs the [QL kit](https://github.com/joergr72idb/development-kit-ql-and-fujinet) next to this
 folder (`DEV=` for another place), set up with its `tools/setup-linux.sh`.
 
+**Status 2026-12-05: PHASE 1 OK** (first run, ~30 s): the QL opened N:TCP and N:HTTP through FujiNet-PC,
+the echo and the file came back; 9 request/reply pairs, 164 bytes out, 133 in (`build/logs/line.log`).
+Next: the same as a QDOS device driver (`OPEN #3,"n1_..."` from SuperBASIC), see docs/plan.md.
+
 **What phase 1 proves:** the FujiBus code and the driver logic on the QL. **Not** the serial speed:
 sQLux connects ser2 straight to the host, while a real QL receives through the 8049 IPC, which loses
 characters at higher baud rates. That is why the real interface is planned for the ROM port.
