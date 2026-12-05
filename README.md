@@ -48,7 +48,7 @@ The real interface goes on the ROM cartridge port J2: an RP2350B + ESP32-S3 boar
 driver, bytes to FujiNet sent as reads of `$FE00+byte` (the port has no write line), received from `$FF00`.
 Design, J2 pinout and open questions: [docs/romport.md](docs/romport.md).
 
-**The board as an sQLux model works (2026-12-05):** `ql/fnrom.asm` is the board's ROM (1.7K): it links the
+**The board as an sQLux model works (2026-12-05):** `ql/fnrom.asm` is the board's ROM (2.8K): it links the
 driver at boot *and* is the physical layer (a scheduler loop task) - no job, no LBYTES: boot and `OPEN`.
 `emulator/sqlux-fujinet-rom.patch` is the board (registers $FE00-$FFFF, bytes to FujiNet-PC). The Quest of
 the Four map loads in ~1.3 s instead of ~7 s over ser2.
@@ -57,7 +57,21 @@ the Four map loads in ~1.3 s instead of ~7 s over ser2.
 tools/sqlux.sh build          # once: the kit's sQLux + the board patch -> build/sqlux-build/sqlux
 make test-rom                 # PHASE 1 OK through the ROM port (fntestp)
 make test-rom-driver          # n1_/n2_ from SuperBASIC - no LBYTES, the ROM linked the driver
+make test-rom-basic           # the ROM's SuperBASIC keywords (below); FN_GET's file checked byte for byte
 ```
+
+The ROM also brings SuperBASIC keywords:
+
+```basic
+FN_INFO                                             : REMark ROM, board, link, every unit in use
+FN_GET "http://127.0.0.1:6802/hello.txt"            : REMark download to #1 (first free unit)
+FN_GET "n3_http://host/file.txt","win1_file_txt"    : REMark ... or to a file: "9800 bytes"
+PRINT FN_LINK                                       : REMark 1 = the board has a link to FujiNet
+```
+
+`FN_INFO #2` prints to another channel. A URL FujiNet cannot fetch (HTTP 404, TCP refused) gives
+"not found", for `FN_GET` and `OPEN`/`OPEN_IN` alike: an error in FujiNet's first STATUS, before any data,
+fails the open.
 
 ## The device driver: `n1_` - `n8_` from SuperBASIC
 

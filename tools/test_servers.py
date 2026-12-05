@@ -3,6 +3,7 @@
 
     6801  TCP echo: sends back what it gets (one connection after the other)
     6802  HTTP: GET /hello.txt -> "Hello, QL - from FujiNet-PC" (every request is logged)
+                GET /big.txt   -> 200 numbered lines (9800 bytes: many NET READs, for FN_GET)
 
     python3 -I tools/test_servers.py        runs until killed
 """
@@ -31,12 +32,18 @@ def echo():
                 conn.sendall(data)
 
 
+BIG = "".join("line %03d of big.txt - FujiNet on the Sinclair QL\n" % i for i in range(1, 201)).encode()
+
+
 class Hello(http.server.BaseHTTPRequestHandler):
     def do_GET(self):
-        if self.path != "/hello.txt":
+        if self.path == "/hello.txt":
+            body = b"Hello, QL - from FujiNet-PC\r\n"
+        elif self.path == "/big.txt":
+            body = BIG
+        else:
             self.send_error(404)
             return
-        body = b"Hello, QL - from FujiNet-PC\r\n"
         self.send_response(200)
         self.send_header("Content-Type", "text/plain")
         self.send_header("Content-Length", str(len(body)))

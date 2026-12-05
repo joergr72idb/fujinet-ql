@@ -4,7 +4,7 @@ DEV  ?= $(CURDIR)/../development-kit-ql-and-fujinet
 QCC  := $(DEV)/opt/xtc68/bin/qcc
 export PATH := $(DEV)/opt/xtc68/bin:$(PATH)
 
-.PHONY: ql test test-driver test-rom test-rom-driver clean
+.PHONY: ql test test-driver test-rom test-rom-driver test-rom-basic clean
 .DELETE_ON_ERROR:
 VASM := $(DEV)/opt/vasm/vasmm68k_mot
 
@@ -47,6 +47,9 @@ test-rom: ql
 
 test-rom-driver: ql
 	PORT=rom TEST=driver tools/test.sh
+
+test-rom-basic: ql
+	PORT=rom TEST=basic tools/test.sh
 
 clean:
 	rm -rf build/ql build/shot.png build/fnrom.rom

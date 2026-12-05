@@ -16,6 +16,13 @@
 ; pass sends up to MAXT requests and polls SPIN times for each reply; a reply that has not come by then
 ; is collected on later passes (E_STATE), and dropped after TIMEOUT frames.
 ;
+;
+; SuperBASIC keywords (QDOS links them from the header before init; at the end of this file):
+;   FN_INFO [#ch]          the ROM, the board, the link, and every unit in use with its state and URL
+;   FN_GET url$ [,file$]   download: url$ to the file, or to #1 without one. "http://..." takes the
+;                          first free unit, "n3_http://..." that unit
+;   FN_LINK                function: 1 if the board has a link to FujiNet, else 0
+;
 ; Port registers (romport.md, section 2), always through A5 = $FE00: an absolute short $FF01 would
 ; sign-extend to $FFFF01, and a real QL decodes 20 address lines. Registers $FE00-$FFFF belong to the
 ; board: the image must stay below $FE00 (15.5K).
@@ -61,7 +68,7 @@ E_END       equ E_PKT+PKTMAX
 
             org 0
 base:       dc.l    $4afb0001
-            dc.w    0                   ; no BASIC procedures (yet)
+            dc.w    procs-base          ; SuperBASIC keywords (the end of this file)
             dc.w    rominit-base
             dc.w    namend-name
 name:       dc.b    "FujiNet ROM port v2",10
@@ -475,7 +482,7 @@ reply:      clr.b   E_STATE(a4)
 .r9:        rts                         ; WRITE: nothing to do
 .open:      tst.b   d4
             beq     .fail
-            st      CH_NETOPEN(a0)
+            move.b  #1,CH_NETOPEN(a0)   ; 1 = open, 2 = data came
             move.b  #ST_OPEN,CH_STATE(a0)
             clr.l   E_POLLT(a4,d7.w)
             rts
@@ -488,7 +495,17 @@ reply:      clr.b   E_STATE(a4)
             blo     pollin
             lea     E_PKT(a4),a2
             add.w   d2,a2               ; payload: waiting (16 bit LE), connected, error
-            moveq   #0,d0
+            cmp.b   #1,CH_NETOPEN(a0)   ; an error before any data (HTTP 404: 170, TCP refused: 200)
+            bne     .sok                ;   means the open failed; EOF (136) is no error
+            move.b  3(a2),d0
+            cmp.b   #$80,d0
+            blo     .sok
+            cmp.b   #136,d0
+            beq     .sok
+            bsr     waitp
+            clr.w   (a1)
+            bra     .fail
+.sok:       moveq   #0,d0
             move.b  1(a2),d0
             lsl.w   #8,d0
             move.b  (a2),d0
@@ -514,6 +531,7 @@ reply:      clr.b   E_STATE(a4)
             clr.l   E_POLLT(a4,d7.w)    ; more may be there: ask at once
             subq.w  #1,d3
             bmi     .r9
+            move.b  #2,CH_NETOPEN(a0)
             move.l  a5,-(a7)            ; A5 (the port) points into the payload for a while
             lea     E_PKT(a4),a5
             add.w   d2,a5
@@ -530,6 +548,418 @@ reply:      clr.b   E_STATE(a4)
             bra     pollin
 
 ptab:       dc.b    0,1,2,3,4,2,4,4     ; parameter bytes per descriptor (FujiBusPacket)
+            even
+
+; =====================================================================================================
+; SuperBASIC keywords (QL Technical Guide 9.7-9.11, 16.0). Called by the interpreter in user mode:
+; A6 = the SuperBASIC area (everything in it is A6-relative and may move during a trap), A3/A5 = the
+; parameters' name table entries, D0 = the error code back. Text and data go through a buffer in the
+; common heap, so traps never see an address inside the SuperBASIC area.
+
+BV_CHBAS    equ $30             ; SuperBASIC variables (A6-relative): the channel table
+BV_CHP      equ $34             ;   its end
+BV_RIP      equ $58             ;   the arithmetic stack
+CH_LENCH    equ $28             ; one channel table entry
+CA_GTINT    equ $112            ; vectors: parameters to the arithmetic stack
+CA_GTSTR    equ $116
+BV_CHRIX    equ $11a            ;   room on the arithmetic stack
+UT_MTEXT    equ $d0             ;   text (A1: word length + bytes) to channel A0
+MT_RECHP    equ $19
+IO_OPEN     equ $01             ; TRAP #2
+IO_CLOSE    equ $02
+IO_FSTRG    equ $03             ; TRAP #3
+IO_SSTRG    equ $07
+ERR_NO      equ -6
+ERR_EF      equ -10
+ERR_BP      equ -15
+R_VERSION   equ $106            ; $FF06 the board's interface version
+
+procs:      dc.w    2
+            dc.w    fn_info-*
+            dc.b    7,"FN_INFO"
+            even
+            dc.w    fn_get-*
+            dc.b    6,"FN_GET"
+            even
+            dc.w    0
+            dc.w    1
+            dc.w    fn_link-*
+            dc.b    7,"FN_LINK"
+            even
+            dc.w    0
+
+; ---- helpers
+
+; D1 = a SuperBASIC channel number -> A0 = its channel ID. D0 = 0 or ERR.NO
+basch:      and.l   #$ffff,d1
+            mulu    #CH_LENCH,d1
+            add.l   BV_CHBAS(a6),d1
+            cmp.l   BV_CHP(a6),d1
+            bhs     .no
+            move.l  0(a6,d1.l),a0
+            move.l  a0,d0
+            bmi     .no                 ; closed
+            moveq   #0,d0
+            rts
+.no:        moveq   #ERR_NO,d0
+            rts
+
+; -> A4 = the driver block (via the 'FNQL' magic in the driver list). D0 = 0 or ERR.NF
+findblk:    moveq   #MT_INF,d0
+            trap    #1
+            move.l  SV_DRLST(a0),a4
+.f:         move.l  a4,d0
+            beq     .none
+            cmp.l   #'FNQL',$10(a4)
+            beq     .got
+            move.l  (a4),a4
+            bra     .f
+.got:       lea     -$18(a4),a4
+            moveq   #0,d0
+            rts
+.none:      moveq   #ERR_NF,d0
+            rts
+
+; D1 = bytes -> A0 = a buffer in the common heap, owned by the calling job. D0 = error
+alloc:      moveq   #MT_ALCHP,d0
+            moveq   #-1,d2
+            trap    #1
+            tst.l   d0
+            rts
+
+free:       moveq   #MT_RECHP,d0        ; A0 = the buffer
+            trap    #1
+            rts
+
+; append the 0-terminated text at A1 at A2
+cat:        move.b  (a1)+,(a2)+
+            bne     cat
+            subq.l  #1,a2
+            rts
+
+; append D0.l in decimal at A2. Uses D0-D3
+decimal:    moveq   #0,d3               ; digits on the stack
+.div:       moveq   #0,d1               ; D0 / 10 in two steps (DIVU gives 16-bit quotients)
+            move.w  d0,d1
+            clr.w   d0
+            swap    d0
+            divu    #10,d0              ; remainder:quotient of the high word
+            move.w  d0,d2
+            move.w  d1,d0
+            divu    #10,d0              ; remainder:quotient of (remainder, low word)
+            move.l  d0,d1
+            swap    d1                  ; D1.w = the digit
+            swap    d2
+            move.w  d0,d2
+            move.l  d2,d0               ; the quotient
+            add.b   #'0',d1
+            move.w  d1,-(a7)
+            addq.w  #1,d3
+            tst.l   d0
+            bne     .div
+            subq.w  #1,d3
+.out:       move.w  (a7)+,d1
+            move.b  d1,(a2)+
+            dbra    d3,.out
+            rts
+
+; send the text built at D6+2 .. A2 to channel A5: the length goes in front
+send:       move.l  d6,a1
+            move.l  a2,d0
+            sub.l   a1,d0
+            subq.w  #2,d0
+            move.w  d0,(a1)
+            move.l  a5,a0
+            move.w  UT_MTEXT,a2
+            jmp     (a2)
+
+; ---- FN_LINK: 1 if the board has a link to FujiNet
+fn_link:    moveq   #ERR_BP,d0
+            cmp.l   a3,a5
+            bne     .ret                ; no parameters
+            moveq   #0,d4
+            move.l  #PORT,a0
+            btst    #6,R_STATUS(a0)
+            beq     .val
+            moveq   #1,d4
+.val:       moveq   #2,d1               ; an integer on the arithmetic stack
+            move.w  BV_CHRIX,a2
+            jsr     (a2)
+            move.l  BV_RIP(a6),a1
+            subq.l  #2,a1
+            move.w  d4,0(a6,a1.l)
+            move.l  a1,BV_RIP(a6)
+            moveq   #3,d4               ; integer
+            moveq   #0,d0
+.ret:       rts
+
+; ---- FN_INFO [#ch]: D6 = the line buffer, A4 = the block, A5 = the channel, D7 = the slot, D5 = units
+LBUF        equ     2+16+URLMAX+2
+
+fn_info:    movem.l d4-d7/a4-a5,-(a7)
+            moveq   #1,d1               ; #1 unless a channel is given
+            cmp.l   a3,a5
+            beq     .ch
+            move.w  CA_GTINT,a2
+            jsr     (a2)
+            bne     .exit
+            moveq   #ERR_BP,d0
+            cmp.w   #1,d3
+            bne     .exit
+            move.w  0(a6,a1.l),d1
+.ch:        bsr     basch
+            bne     .exit
+            move.l  a0,a5
+            bsr     findblk
+            bne     .exit
+            move.l  #LBUF,d1
+            bsr     alloc
+            bne     .exit
+            move.l  a0,d6
+            lea     2(a0),a2            ; "FujiNet ROM port v2, board v1, link up"
+            lea     name(pc),a1
+            moveq   #namend-name-2,d0
+.nm:        move.b  (a1)+,(a2)+
+            dbra    d0,.nm
+            lea     t_board(pc),a1
+            bsr     cat
+            move.l  #PORT,a0
+            moveq   #0,d0
+            move.b  R_VERSION(a0),d0
+            bsr     decimal
+            lea     t_up(pc),a1
+            move.l  #PORT,a0
+            btst    #6,R_STATUS(a0)
+            bne     .link
+            lea     t_down(pc),a1
+.link:      bsr     cat
+            bsr     send
+            moveq   #0,d5
+            moveq   #0,d7
+.unit:      move.l  d6,a2               ; "N1: open     TCP://127.0.0.1:6801/"
+            addq.l  #2,a2
+            trap    #0                  ; supervisor mode: the task cannot release the channel now
+            move.l  DD_SLOTS(a4,d7.w),d0
+            beq     .free
+            move.l  d0,a0
+            move.b  #'N',(a2)+
+            move.b  CH_UNIT(a0),d0
+            add.b   #'0',d0
+            move.b  d0,(a2)+
+            move.b  #':',(a2)+
+            move.b  #' ',(a2)+
+            moveq   #0,d0
+            move.b  CH_STATE(a0),d0
+            cmp.b   #ST_CLOSING,d0
+            bls     .st
+            moveq   #0,d0
+.st:        lsl.w   #3,d0
+            lea     t_state(pc),a1
+            add.w   d0,a1
+            moveq   #7,d0
+.sc:        move.b  (a1)+,(a2)+
+            dbra    d0,.sc
+            lea     CH_URL+3(a0),a1     ; the URL after "N1:"
+            move.w  CH_URLLEN(a0),d0
+            subq.w  #4,d0
+            bmi     .lf
+.uc:        move.b  (a1)+,(a2)+
+            dbra    d0,.uc
+.lf:        move.b  #10,(a2)+
+            and.w   #$dfff,sr           ; user mode again
+            addq.w  #1,d5
+            bsr     send
+            bra     .next
+.free:      and.w   #$dfff,sr
+.next:      addq.w  #4,d7
+            cmp.w   #32,d7
+            blo     .unit
+            tst.w   d5
+            bne     .done
+            move.l  d6,a2
+            addq.l  #2,a2
+            lea     t_none(pc),a1
+            bsr     cat
+            bsr     send
+.done:      move.l  d6,a0
+            bsr     free
+            moveq   #0,d0
+.exit:      movem.l (a7)+,d4-d7/a4-a5
+            tst.l   d0
+            rts
+
+t_board:    dc.b    ", board v",0
+t_up:       dc.b    ", link up",10,0
+t_down:     dc.b    ", link down",10,0
+t_none:     dc.b    "no units in use",10,0
+t_state:    dc.b    "?       opening open    eof     failed  closing "
+            even
+
+; ---- FN_GET url$ [,file$]: the buffer (A4) holds the device name, the file name and the data.
+; D4 = 1: the unit is ours to choose, D5 = 1: to a file, D6 = the destination, A5 = the source,
+; D7 = bytes copied
+G_NAME      equ     0                   ; word length, "n1_" + the URL
+G_FILE      equ     G_NAME+4+URLMAX
+G_DATA      equ     G_FILE+2+URLMAX
+G_LEN       equ     G_DATA+DATAMAX
+
+fn_get:     movem.l d4-d7/a4-a5,-(a7)
+            move.l  #G_LEN,d1           ; the buffer first: CA.GTSTR's strings are only good until a trap
+            bsr     alloc
+            bne     .exit
+            move.l  a0,a4
+            move.w  CA_GTSTR,a2
+            jsr     (a2)
+            bne     .free
+            moveq   #ERR_BP,d0
+            move.w  d3,d5
+            subq.w  #1,d5               ; 0: url$ alone, 1: url$ and file$
+            bmi     .free
+            cmp.w   #1,d5
+            bhi     .free
+            ; url$: as it is if it starts with n1_..n8_, else "n1_" in front and the unit is ours
+            lea     0(a6,a1.l),a0
+            move.w  (a0)+,d1            ; its length
+            moveq   #0,d4
+            cmp.w   #3,d1
+            blo     .auto
+            move.b  (a0),d0
+            or.b    #$20,d0
+            cmp.b   #'n',d0
+            bne     .auto
+            move.b  1(a0),d0
+            sub.b   #'1',d0
+            cmp.b   #7,d0
+            bhi     .auto
+            cmp.b   #'_',2(a0)
+            beq     .given
+.auto:      moveq   #1,d4
+.given:     lea     G_NAME+2(a4),a2
+            moveq   #0,d2
+            tst.b   d4
+            beq     .copy
+            move.b  #'n',(a2)+
+            move.b  #'1',(a2)+
+            move.b  #'_',(a2)+
+            moveq   #3,d2
+.copy:      move.w  d1,d0
+            cmp.w   #URLMAX,d0
+            bls     .c1
+            move.w  #URLMAX,d0
+.c1:        add.w   d0,d2
+            move.w  d2,G_NAME(a4)
+            bra     .c3
+.c2:        move.b  (a0)+,(a2)+
+.c3:        dbra    d0,.c2
+            ; file$ after it on the stack (strings are word aligned)
+            tst.w   d5
+            beq     .open
+            addq.w  #1,d1
+            and.w   #$fffe,d1
+            lea     2(a1,d1.w),a1
+            lea     0(a6,a1.l),a0
+            move.w  (a0)+,d0
+            cmp.w   #URLMAX,d0
+            bls     .f1
+            move.w  #URLMAX,d0
+.f1:        lea     G_FILE(a4),a2
+            move.w  d0,(a2)+
+            bra     .f3
+.f2:        move.b  (a0)+,(a2)+
+.f3:        dbra    d0,.f2
+            ; the source: n<unit>_<url>, read only; the next unit while one is in use
+.open:      lea     G_NAME(a4),a0
+            moveq   #IO_OPEN,d0
+            moveq   #-1,d1
+            moveq   #1,d3               ; OPEN_IN: HTTP GET
+            trap    #2
+            tst.l   d0
+            beq     .opened
+            tst.b   d4
+            beq     .free
+            cmp.l   #ERR_IU,d0
+            bne     .free
+            addq.b  #1,G_NAME+3(a4)
+            cmp.b   #'8',G_NAME+3(a4)
+            bls     .open
+            bra     .free
+.opened:    move.l  a0,a5
+            ; the destination: the file (overwritten) or #1
+            moveq   #1,d1
+            bsr     basch
+            tst.w   d5
+            beq     .dest
+            lea     G_FILE(a4),a0
+            moveq   #IO_OPEN,d0
+            moveq   #-1,d1
+            moveq   #3,d3               ; new, overwrite
+            trap    #2
+.dest:      tst.l   d0
+            bne     .close
+            move.l  a0,d6
+            moveq   #0,d7
+            ; copy until end of file
+.loop:      moveq   #IO_FSTRG,d0
+            move.w  #DATAMAX,d2
+            moveq   #-1,d3
+            move.l  a5,a0
+            lea     G_DATA(a4),a1
+            trap    #3
+            move.l  d0,d4               ; how it ended
+            and.l   #$ffff,d1
+            beq     .got
+            add.l   d1,d7
+            move.w  d1,d2
+            moveq   #IO_SSTRG,d0
+            moveq   #-1,d3
+            move.l  d6,a0
+            lea     G_DATA(a4),a1
+            trap    #3
+            tst.l   d0
+            beq     .got
+            move.l  d0,d4               ; the destination failed
+            bra     .end
+.got:       tst.l   d4
+            beq     .loop
+            cmp.l   #ERR_EF,d4
+            bne     .end
+            moveq   #0,d4               ; end of file: done
+.end:       tst.w   d5
+            beq     .close0
+            move.l  d6,a0               ; the file: close it, "1234 bytes" in #1
+            moveq   #IO_CLOSE,d0
+            trap    #2
+            tst.l   d4
+            bne     .close0
+            moveq   #1,d1
+            bsr     basch
+            bne     .close0
+            move.l  a5,-(a7)
+            move.l  a0,a5
+            lea     G_DATA(a4),a2
+            move.l  a2,d6
+            addq.l  #2,a2
+            move.l  d7,d0
+            bsr     decimal
+            lea     t_bytes(pc),a1
+            bsr     cat
+            bsr     send
+            move.l  (a7)+,a5
+.close0:    move.l  d4,d0
+.close:     move.l  d0,d4
+            move.l  a5,a0
+            moveq   #IO_CLOSE,d0
+            trap    #2
+            move.l  d4,d0
+.free:      move.l  d0,d4
+            move.l  a4,a0
+            bsr     free
+            move.l  d4,d0
+.exit:      movem.l (a7)+,d4-d7/a4-a5
+            tst.l   d0
+            rts
+
+t_bytes:    dc.b    " bytes",10,0
             even
 
             if      *>$3e00

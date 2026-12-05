@@ -164,7 +164,8 @@ $40000-$FFFFF repeat $00000-$3FFFF. Two consequences:
   before the first SLIP END, which FujiNet's framing drops, and the driver's init reads $FF0F (clear both
   FIFOs) before its first packet.
 
-1. **The board's ROM** ($C000): header, BASIC procedures (`FN_VER`, later `FN_MOUNT` etc.), and the init
+1. **The board's ROM** ($C000): header, BASIC keywords (done 2026-12-05: `FN_INFO [#ch]`, `FN_GET url$
+   [,file$]`, the function `FN_LINK`; later `FN_MOUNT` etc.), and the init
    routine, which links `fndrv` straight from the ROM (it is already position independent) and starts
    the physical layer. No `LBYTES`, no `CALL`.
 2. **Physical layer, step a:** `fnsrv` as it is, with `fujibus.c` on the port transport above, EXEC'd from
@@ -174,7 +175,7 @@ $40000-$FFFFF repeat $00000-$3FFFF. Two consequences:
    transaction at a time; a pass sends up to 4 requests and polls ~5 ms for each reply, a late reply is
    collected on later passes (10 s timeout). 64 bytes of stack, A3 changed by the queue vectors - the
    block lives in A4, the port base in A5. The ROM sets bit 0 of DD_FLAGS; `fnsrv` then refuses to start.
-   The whole interface is in the ROM now (1.7K): plug in, boot, `OPEN #3,"n1_tcp://..."`.
+   The whole interface is in the ROM now (2.8K with the keywords): plug in, boot, `OPEN #3,"n1_tcp://..."`.
 4. **Later:** FujiNet's disks as a QDOS directory device (`FN1_`?), CONFIG for the QL.
 
 ## 6. Emulator first
@@ -183,10 +184,10 @@ Before any board: **an sQLux model of the board**, as fujinet-cpc's CPCSE patch.
 
 **Status 2026-12-05: works.** `emulator/sqlux-fujinet-rom.patch` (`fnrom.c`: the registers of section 2,
 the byte stream on a host serial device, `FUJINET = <device>` in sqlux.ini), built by `tools/sqlux.sh
-build` from the QL kit's sQLux source. `ql/fnrom.asm` is the board's ROM (484 bytes): it links `fndrv`
+build` from the QL kit's sQLux source. `ql/fnrom.asm` is the board's ROM (2.8K): it links `fndrv`
 at boot with its block in the common heap. `fujibus.c -DFB_ROMPORT` gives `fntestp` and `fnsrvp`.
 `make test-rom` (PHASE 1 OK, the same 164/133 bytes as over ser2) and `make test-rom-driver` (echo and
-HTTP from SuperBASIC, no LBYTES) pass; Quest of the Four's QL client plays over it (`make shot LINE=rom`
+HTTP from SuperBASIC, no LBYTES) and `make test-rom-basic` (the keywords) pass; Quest of the Four's QL client plays over it (`make shot LINE=rom`
 there). The A18/A19 mirrors are not modelled (sQLux maps RAM up to RAMTOP, nothing repeats).
 
 Speed, emulated at real QL speed (SPEED = 1), the Quest of the Four map (4 KB):

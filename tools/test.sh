@@ -45,6 +45,7 @@ else
 fi
 
 # TEST=fntest (default): the C test program. TEST=driver: the device driver from SuperBASIC.
+# TEST=basic (PORT=rom): the ROM's SuperBASIC keywords FN_INFO, FN_GET, FN_LINK.
 case "${TEST:-fntest}" in
 fntest) KEYS="wait 100; type exec_w win1_fntest$P; key RETURN" ;;
 driver) KEYS="wait 100; $LINK shot 1-linked;"
@@ -52,10 +53,19 @@ driver) KEYS="wait 100; $LINK shot 1-linked;"
         KEYS="$KEYS"' type open#3,"n1_tcp://127.0.0.1:6801/":print#3,"HELLO VIA N1_":input#3,a$:print a$:close#3; key RETURN; wait 100;'
         KEYS="$KEYS"' type open_in#4,"n2_http://127.0.0.1:6802/hello.txt":input#4,b$:print b$:close#4; key RETURN'
         FRAMES=${FRAMES_DRIVER:-2600} ;;
+basic)  [ -n "$P" ] || { echo "TEST=basic needs PORT=rom (the keywords are in the board's ROM)"; exit 2; }
+        rm -f "$B/ql/big_txt"
+        KEYS="wait 100; type fn_info; key RETURN; wait 20;"
+        KEYS="$KEYS"' type open_in#4,"n2_http://127.0.0.1:6802/hello.txt":fn_info#1:close#4:print "link",fn_link; key RETURN; wait 60;'
+        KEYS="$KEYS"' type fn_get "http://127.0.0.1:6802/hello.txt"; key RETURN; wait 150;'
+        KEYS="$KEYS"' type fn_get "n3_http://127.0.0.1:6802/big.txt","win1_big_txt"; key RETURN; wait 600;'
+        KEYS="$KEYS"' type fn_get "http://127.0.0.1:6802/nothere.txt"; key RETURN; wait 150; shot 1-keywords;'
+        KEYS="$KEYS"' type print "!": open_in#5,"n4_http://127.0.0.1:6802/nothere.txt": input#5,a$; key RETURN; wait 150'
+        FRAMES=${FRAMES_BASIC:-2400} ;;
 quest)  # Quest of the Four's QL client (its Makefile: make shot): QLDIR holds quest, fndrv_bin, fnsrv, fnsrvp
         KEYS="wait 100; $LINK $SRV type exec_w win1_quest; key RETURN;"
         KEYS="$KEYS ${QUEST_KEYS:-}" ;;
-*) echo "TEST: fntest, driver or quest"; exit 2 ;;
+*) echo "TEST: fntest, driver, basic or quest"; exit 2 ;;
 esac
 # RUN=1 with TEST=quest: the emulator in a window to play (the same setup, the lines typed at boot)
 if [ -n "${RUN:-}" ] && [ "$TEST" = quest ]; then
@@ -74,3 +84,7 @@ cp "$DEV/build/shot.png" "$B/shot.png"
 cp "$DEV/build/logs/shot.log" "$L/shot.log"
 echo "screen: build/shot.png, serial line: build/logs/line.log"
 grep -E 'echo|http' "$L/servers.log" | head -5 || true
+if [ "${TEST:-}" = basic ]; then     # FN_GET's file, byte for byte
+    if curl -s http://127.0.0.1:6802/big.txt | cmp -s - "$B/ql/big_txt"; then echo "FN_GET file OK"
+    else echo "FN_GET file differs: $B/ql/big_txt"; exit 1; fi
+fi
