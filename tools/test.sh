@@ -30,30 +30,42 @@ for i in $(seq 60); do
 done
 curl -s -o /dev/null "http://127.0.0.1:$WEB_PORT/" || { echo "FujiNet-PC did not come up - $L/fujinet-pc.log"; exit 1; }
 
+# PORT=ser2 (default, phase 1): FujiBus over ser2. PORT=rom (phase 2): the ROM-port board as an sQLux
+# model (tools/sqlux.sh build): the ROM build/fnrom.rom in the port, the byte stream on the same cable;
+# the programs built for the port (fntestp, fnsrvp), and no LBYTES - the ROM links the driver.
+P=""; LINK='type a=respr(2048):lbytes win1_fndrv_bin,a:call a; key RETURN; wait 30;'
+if [ "${PORT:-ser2}" = rom ]; then
+    [ -x "$B/sqlux-build/sqlux" ] || { echo "no patched sQLux - tools/sqlux.sh build"; exit 1; }
+    export SQLUX="$B/sqlux-build/sqlux" ROM="$B/fnrom.rom" INI_EXTRA="FUJINET = $B/pty/ql"
+    SER2_DEV=""; P=p; LINK=""
+else
+    SER2_DEV="$B/pty/ql"
+fi
+
 # TEST=fntest (default): the C test program. TEST=driver: the device driver from SuperBASIC.
 case "${TEST:-fntest}" in
-fntest) KEYS='wait 100; type exec_w win1_fntest; key RETURN' ;;
-driver) KEYS='wait 100; type a=respr(2048):lbytes win1_fndrv_bin,a:call a; key RETURN; wait 30; shot 1-linked;'
-        KEYS="$KEYS"' type exec win1_fnsrv; key RETURN; wait 100; shot 2-fnsrv;'
+fntest) KEYS="wait 100; type exec_w win1_fntest$P; key RETURN" ;;
+driver) KEYS="wait 100; $LINK shot 1-linked;"
+        KEYS="$KEYS type exec win1_fnsrv$P; key RETURN; wait 100; shot 2-fnsrv;"
         KEYS="$KEYS"' type open#3,"n1_tcp://127.0.0.1:6801/":print#3,"HELLO VIA N1_":input#3,a$:print a$:close#3; key RETURN; wait 100;'
         KEYS="$KEYS"' type open_in#4,"n2_http://127.0.0.1:6802/hello.txt":input#4,b$:print b$:close#4; key RETURN'
         FRAMES=${FRAMES_DRIVER:-2600} ;;
-quest)  # Quest of the Four's QL client (its Makefile: make shot): QLDIR holds quest, fndrv_bin, fnsrv
-        KEYS='wait 100; type a=respr(2048):lbytes win1_fndrv_bin,a:call a; key RETURN; wait 30;'
-        KEYS="$KEYS"' type exec win1_fnsrv; key RETURN; wait 100; type exec_w win1_quest; key RETURN;'
+quest)  # Quest of the Four's QL client (its Makefile: make shot): QLDIR holds quest, fndrv_bin, fnsrv, fnsrvp
+        KEYS="wait 100; $LINK type exec win1_fnsrv$P; key RETURN; wait 100; type exec_w win1_quest; key RETURN;"
         KEYS="$KEYS ${QUEST_KEYS:-}" ;;
 *) echo "TEST: fntest, driver or quest"; exit 2 ;;
 esac
 # RUN=1 with TEST=quest: the emulator in a window to play (the same setup, the lines typed at boot)
 if [ -n "${RUN:-}" ] && [ "$TEST" = quest ]; then
     echo "sQLux is starting - close its window to stop everything"
-    make -s -C "$DEV" run SER2="$B/pty/ql" DIR="$QLDIR" \
-        BOOT='a=respr(2048):lbytes win1_fndrv_bin,a:call a:exec win1_fnsrv:exec_w win1_quest' > "$L/run.log" 2>&1
+    if [ -n "$P" ]; then BOOT="exec win1_fnsrvp:exec_w win1_quest"
+    else BOOT='a=respr(2048):lbytes win1_fndrv_bin,a:call a:exec win1_fnsrv:exec_w win1_quest'; fi
+    make -s -C "$DEV" run SER2="$SER2_DEV" DIR="$QLDIR" BOOT="$BOOT" > "$L/run.log" 2>&1
     exit 0
 fi
 # make expands $ in command-line variables: double it
 KEYS=$(printf '%s' "$KEYS" | sed 's/\$/$$/g')
-make -s -C "$DEV" shot SER2="$B/pty/ql" DIR="${QLDIR:-$B/ql}" FRAMES="$FRAMES" KEYS="$KEYS" > /dev/null
+make -s -C "$DEV" shot SER2="$SER2_DEV" DIR="${QLDIR:-$B/ql}" FRAMES="$FRAMES" KEYS="$KEYS" > /dev/null
 rm -f "$B"/shot-*.png
 for f in "$DEV"/build/shot-*.png; do [ -e "$f" ] && cp "$f" "$B/"; done
 cp "$DEV/build/shot.png" "$B/shot.png"

@@ -130,7 +130,7 @@ int main(int argc, char *argv[])
     const char *host = argc > 1 ? argv[1] : "127.0.0.1";
     int ok_echo, ok_http, r;
 
-    printf("FujiNet for the QL - phase 1 test (ser2)\n");
+    printf("FujiNet for the QL - phase 1 test (" FB_LINE ")\n");
     r = fb_open("ser2ir");
     if (r) {
         printf("cannot open ser2 (error %d)\nPHASE 1 FAILED\n", r);

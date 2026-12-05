@@ -178,6 +178,22 @@ $40000-$FFFFF repeat $00000-$3FFFF. Two consequences:
 
 Before any board: **an sQLux model of the board**, as fujinet-cpc's CPCSE patch.
 
+**Status 2026-12-05: works.** `emulator/sqlux-fujinet-rom.patch` (`fnrom.c`: the registers of section 2,
+the byte stream on a host serial device, `FUJINET = <device>` in sqlux.ini), built by `tools/sqlux.sh
+build` from the QL kit's sQLux source. `ql/fnrom.asm` is the board's ROM (484 bytes): it links `fndrv`
+at boot with its block in the common heap. `fujibus.c -DFB_ROMPORT` gives `fntestp` and `fnsrvp`.
+`make test-rom` (PHASE 1 OK, the same 164/133 bytes as over ser2) and `make test-rom-driver` (echo and
+HTTP from SuperBASIC, no LBYTES) pass; Quest of the Four's QL client plays over it (`make shot LINE=rom`
+there). The A18/A19 mirrors are not modelled (sQLux maps RAM up to RAMTOP, nothing repeats).
+
+Speed, emulated at real QL speed (SPEED = 1): FujiNet answers in ~2 ms; the QL takes 300-400 ms to move a
+512-byte READ from `fnsrvp` through the driver queue into the program - the Quest map loads in about half
+the ser2 time. The line is no longer the limit: the C byte loop, the 512-byte queues and `fnsrv`'s
+2-frame idle pause are. To tune in step b (the ROM scheduler task).
+
+C68 note: `(void)*(volatile u8 *)a` is dropped by the compiler - a register read for its side effect
+must store the value (`fb_rp_sink`).
+
 - A patch to sQLux's memory read path for $0C000-$0FFFF: the ROM image (the ROMPORT file, as today) plus
   the registers of section 2; the byte stream goes to a host serial device - the same pty cable and
   FujiNet-PC RS232 setup as phase 1 (`tools/ptybridge.py`, `tools/fujinet-pc.sh`).

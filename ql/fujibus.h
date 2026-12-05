@@ -37,6 +37,12 @@ typedef unsigned long u32;
 #define FB_NET_WRITE    0x57
 #define FB_NET_STATUS   0x53
 
+#ifdef FB_ROMPORT
+#define FB_LINE         "ROM port"      /* phase 2: the board in the ROM port (docs/romport.md) */
+#else
+#define FB_LINE         "ser2"          /* phase 1 */
+#endif
+
 #define FB_MAX_PARAMS   8
 #define FB_MAX_PACKET   600     /* header + descriptors + parameters + a 512-byte payload */
 

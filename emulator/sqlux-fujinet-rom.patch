@@ -1,0 +1,282 @@
+diff --git a/CMakeLists.txt b/CMakeLists.txt
+index 46a1bbb..29be821 100644
+--- a/CMakeLists.txt
++++ b/CMakeLists.txt
+@@ -164,6 +164,7 @@ add_executable(
+   QL_sound.c
+   qsound.c
+   qimsi.c
++  fnrom.c
+   qimi.c
+   ice.c
+   thor.c
+diff --git a/fnrom.c b/fnrom.c
+new file mode 100644
+index 0000000..55f8664
+--- /dev/null
++++ b/fnrom.c
+@@ -0,0 +1,139 @@
++/*
++ * fnrom.c - FujiNet ROM-port board for sQLux (see fnrom.h)
++ *
++ * A model of the register interface, not of the RP2350: every register
++ * read is answered at once. TX bytes go straight to the serial device
++ * (a small buffer catches EAGAIN); RX bytes are read from it whenever the
++ * QL looks at a register and nothing is buffered.
++ */
++
++#include <errno.h>
++#include <fcntl.h>
++#include <stdio.h>
++#include <string.h>
++#include <termios.h>
++#include <unistd.h>
++
++#include "fnrom.h"
++
++#define REG_RX      0xFF00
++#define REG_STATUS  0xFF01
++#define REG_COUNT_L 0xFF02
++#define REG_COUNT_H 0xFF03
++#define REG_ID_F    0xFF04
++#define REG_ID_N    0xFF05
++#define REG_VERSION 0xFF06
++#define REG_RESET   0xFF0F
++
++#define ST_RXA  0x01
++#define ST_TXF  0x02
++#define ST_LINK 0x40
++#define ST_ONE  0x80
++
++#define RXSIZE 4096
++#define TXSIZE 1024
++
++int fnrom_mapped = 0;
++
++static int fd = -1;
++static uint8_t rx[RXSIZE];
++static unsigned rx_head, rx_len;
++static uint8_t tx[TXSIZE];
++static unsigned tx_len;
++
++int fnrom_init(const char *device)
++{
++	struct termios t;
++
++	fd = open(device, O_RDWR | O_NOCTTY | O_NONBLOCK);
++	if (fd < 0) {
++		fprintf(stderr, "FUJINET: cannot open %s: %s\n", device,
++			strerror(errno));
++		return -1;
++	}
++	if (tcgetattr(fd, &t) == 0) {
++		cfmakeraw(&t);
++		tcsetattr(fd, TCSANOW, &t);
++	}
++	rx_head = rx_len = tx_len = 0;
++	fnrom_mapped = 1;
++	return 0;
++}
++
++static void flush_tx(void)
++{
++	ssize_t n;
++
++	while (tx_len) {
++		n = write(fd, tx, tx_len);
++		if (n <= 0)
++			return;
++		memmove(tx, tx + n, tx_len - n);
++		tx_len -= n;
++	}
++}
++
++static void fill_rx(void)
++{
++	uint8_t buf[512];
++	ssize_t n;
++	unsigned i, room;
++
++	flush_tx();
++	if (rx_len)
++		return;
++	rx_head = 0;
++	room = RXSIZE;
++	n = read(fd, buf, sizeof buf < room ? sizeof buf : room);
++	for (i = 0; n > 0 && i < (unsigned)n; i++)
++		rx[(rx_head + rx_len++) % RXSIZE] = buf[i];
++}
++
++static uint8_t status(void)
++{
++	fill_rx();
++	return ST_ONE | ST_LINK | (rx_len ? ST_RXA : 0) |
++	       (tx_len >= TXSIZE ? ST_TXF : 0);
++}
++
++uint8_t fnrom_read_byte(uint32_t addr)
++{
++	uint8_t c;
++
++	addr &= 0xFFFF;
++	if (addr < 0xFF00) { /* $FE00+b: send b */
++		if (tx_len < TXSIZE)
++			tx[tx_len++] = (uint8_t)addr;
++		flush_tx();
++		return status();
++	}
++	switch (addr) {
++	case REG_RX:
++		fill_rx();
++		if (!rx_len)
++			return 0;
++		c = rx[rx_head];
++		rx_head = (rx_head + 1) % RXSIZE;
++		rx_len--;
++		return c;
++	case REG_STATUS:
++		return status();
++	case REG_COUNT_L:
++		fill_rx();
++		return rx_len & 0xFF;
++	case REG_COUNT_H:
++		fill_rx();
++		return rx_len >> 8;
++	case REG_ID_F:
++		return 'F';
++	case REG_ID_N:
++		return 'N';
++	case REG_VERSION:
++		return 1;
++	case REG_RESET:
++		rx_head = rx_len = tx_len = 0;
++		return status();
++	default:
++		return 0;
++	}
++}
+diff --git a/fnrom.h b/fnrom.h
+new file mode 100644
+index 0000000..5e9d82d
+--- /dev/null
++++ b/fnrom.h
+@@ -0,0 +1,33 @@
++/*
++ * fnrom.h - FujiNet ROM-port board for sQLux (fujinet-ql, docs/romport.md)
++ *
++ * The board's registers sit at the top of the ROM cartridge window; the
++ * port has no write strobe, so every register is a read:
++ *   $FE00+b  read: STATUS; sends byte b to FujiNet
++ *   $FF00    read: the next byte from FujiNet (removed if one was there)
++ *   $FF01    STATUS: bit 0 RXA, bit 1 TXF, bit 6 LINK, bit 7 = 1
++ *   $FF02/3  bytes waiting, low/high
++ *   $FF04/5  'F' 'N', $FF06 interface version
++ *   $FF0F    STATUS, and both FIFOs cleared
++ * The ROM below ($C000-$FDFF) is the ROMPORT image. The byte stream goes
++ * to a host serial device (FUJINET = /dev/pts/N): FujiNet-PC's RS232 bus.
++ */
++#ifndef FNROM_H
++#define FNROM_H
++
++#include <stdint.h>
++
++#define FNROM_REG_BASE 0xFE00
++#define FNROM_REG_END  0x10000
++
++extern int fnrom_mapped;
++
++int     fnrom_init(const char *device);     /* 0 = ok */
++uint8_t fnrom_read_byte(uint32_t addr);
++
++static inline int fnrom_is_reg(uint32_t addr)
++{
++	return fnrom_mapped && addr >= FNROM_REG_BASE && addr < FNROM_REG_END;
++}
++
++#endif
+diff --git a/memaccess.c b/memaccess.c
+index 8620f94..3cb5d93 100644
+--- a/memaccess.c
++++ b/memaccess.c
+@@ -10,6 +10,7 @@
+ #include "SDL2screen.h"
+ #include "qsound.h"
+ #include "qimsi.h"
++#include "fnrom.h"
+ #include "qimi.h"
+ #include "ice.h"
+ #include "thor.h"
+@@ -136,6 +137,10 @@ rw8 ReadByte(aw32 addr)
+ 		return qimsi_read_byte(addr);
+ 	}
+ 
++	if (fnrom_is_reg(addr)) {
++		return fnrom_read_byte(addr);
++	}
++
+ 	// QSound register read hook
+ 	if (is_qsound(addr)) {
+ 		return qsound_read_byte(addr - qsound_base);
+@@ -186,6 +191,11 @@ rw16 ReadWord(aw32 addr)
+ 		       qimsi_read_byte(addr + 1);
+ 	}
+ 
++	if (fnrom_is_reg(addr)) {
++		return ((rw16)fnrom_read_byte(addr) << 8) |
++		       fnrom_read_byte(addr + 1);
++	}
++
+ 	// QSound register read hook
+ 	if (is_qsound(addr)) {
+ 		return ((rw16)qsound_read_byte(addr - qsound_base) << 8) |
+@@ -226,7 +236,8 @@ rw32 ReadLong(aw32 addr)
+ 
+ 	addr &= ADDR_MASK;
+ 
+-	if (is_qimsi(addr) || is_qimsi(addr + 2) || qimi_is_reg(addr) ||
++	if (is_qimsi(addr) || is_qimsi(addr + 2) || fnrom_is_reg(addr) ||
++	    fnrom_is_reg(addr + 2) || qimi_is_reg(addr) ||
+ 	    qimi_is_reg(addr + 1) || qimi_is_reg(addr + 2) ||
+ 	    qimi_is_reg(addr + 3) || ice_is_reg(addr + 2) ||
+ 	    ice_is_reg(addr + 3) || thor_is_reg(addr) ||
+diff --git a/src/emulator_init.c b/src/emulator_init.c
+index 9e17a65..4232594 100644
+--- a/src/emulator_init.c
++++ b/src/emulator_init.c
+@@ -31,6 +31,7 @@
+ #include "cycles68k.h"
+ #include "zx8301.h"
+ #include "qimsi.h"
++#include "fnrom.h"
+ #include "qimi.h"
+ #include "ice.h"
+ #include "thor.h"
+@@ -206,6 +207,14 @@ void emulatorInit()
+ 		}
+ 	}
+ 
++	const char *fujinet = emulatorOptionString("fujinet");
++	if (fujinet && strlen(fujinet)) {
++		if (fnrom_init(fujinet) < 0)
++			exit(1);
++		printf(">>> [FUJINET] ROM-port board at $FE00-$FFFF, line %s\n",
++		       fujinet);
++	}
++
+ 	if (!strcasecmp(mouse, "ICE")) {
+ 		ice_init();
+ 		ice_check_rom((strlen(romport) || strlen(romim)) ?
+diff --git a/src/emulator_options.c b/src/emulator_options.c
+index 21844e9..510d8b5 100644
+--- a/src/emulator_options.c
++++ b/src/emulator_options.c
+@@ -78,6 +78,9 @@ struct emuOpts emuOptions[] = {
+ 	{ "romdir", "", "path to the roms", EMU_OPT_CHAR, 0, "roms" },
+ 	{ "romport", "", "rom in QL rom port (0xC000 address)", EMU_OPT_CHAR, 0,
+ 	  NULL },
++	{ "fujinet", "",
++	  "serial device for the FujiNet ROM-port board (registers $FE00-$FFFF in the ROM port, fujinet-ql)",
++	  EMU_OPT_CHAR, 0, NULL },
+ 	{ "romim", "",
+ 	  "rom in QL rom port (0xC000 address, legacy alias for romport)",
+ 	  EMU_OPT_CHAR, 0, NULL },

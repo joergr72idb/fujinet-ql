@@ -69,12 +69,21 @@ ST_EOF      equ 3               ; the connection ended: EOF is in the input queu
 ST_FAILED   equ 4               ; FujiNet refused the open: EOF is in the input queue
 ST_CLOSING  equ 5               ; closed by QDOS, physical layer has to finish and release it
 
+            ifnd    FNROM
             org 0
 
 ; ---- CALL entry: link the driver (user mode, from SuperBASIC; must keep A6, return D0)
 init:       movem.l d1-d3/a0-a3,-(a7)
             lea     ddb(pc),a3
-            lea     io(pc),a0
+            bsr     setup
+            movem.l (a7)+,d1-d3/a0-a3
+            moveq   #0,d0
+            rts
+            endif
+
+; ---- fill in the driver definition block at A3 and link it (I/O driver + poll task).
+; Smashes D0-D3/A0-A3. The ROM (ql/fnrom.asm) calls it with a block from the common heap.
+setup:      lea     io(pc),a0
             move.l  a0,DD_IO(a3)
             lea     open(pc),a0
             move.l  a0,DD_OPEN(a3)
@@ -95,8 +104,6 @@ init:       movem.l d1-d3/a0-a3,-(a7)
             lea     $08(a3),a0          ; the poll task link
             moveq   #MT_LPOLL,d0
             trap    #1
-            movem.l (a7)+,d1-d3/a0-a3
-            moveq   #0,d0
             rts
 
 ; ---- open: A0 = name (word length + characters), D3 = access code, A3 = ddb, A6 = system variables
@@ -222,5 +229,7 @@ io:         cmp.b   #ST_FAILED,CH_STATE(a0)
 .failed:    moveq   #ERR_NF,d0          ; FujiNet refused the open: "not found"
             rts
 
+            ifnd    FNROM
             cnop    0,4
 ddb:        ds.b    DD_LEN              ; the driver definition block (inside the RESPR area)
+            endif

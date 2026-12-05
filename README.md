@@ -46,7 +46,16 @@ characters at higher baud rates. That is why the real interface is planned for t
 
 The real interface goes on the ROM cartridge port J2: an RP2350B + ESP32-S3 board whose ROM carries the
 driver, bytes to FujiNet sent as reads of `$FE00+byte` (the port has no write line), received from `$FF00`.
-Design, J2 pinout and open questions: [docs/romport.md](docs/romport.md). Next: the board as an sQLux model.
+Design, J2 pinout and open questions: [docs/romport.md](docs/romport.md).
+
+**The board as an sQLux model works (2026-12-05):** `ql/fnrom.asm` is the board's ROM (links the driver at
+boot), `emulator/sqlux-fujinet-rom.patch` the board (registers $FE00-$FFFF, bytes to FujiNet-PC).
+
+```sh
+tools/sqlux.sh build          # once: the kit's sQLux + the board patch -> build/sqlux-build/sqlux
+make test-rom                 # PHASE 1 OK through the ROM port (fntestp)
+make test-rom-driver          # n1_/n2_ from SuperBASIC - no LBYTES, the ROM linked the driver
+```
 
 ## The device driver: `n1_` - `n8_` from SuperBASIC
 

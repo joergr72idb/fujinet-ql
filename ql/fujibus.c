@@ -29,6 +29,61 @@ static u8 wire[2 * FB_MAX_PACKET + 2];      /* the request SLIP-framed */
 
 long fb_bytes_out, fb_bytes_in;
 
+#ifdef FB_ROMPORT
+/* phase 2: the FujiNet board in the ROM port (docs/romport.md). The port has no write line: a read
+   of $FE00+b sends b, $FF00 gives the next byte from FujiNet, $FF01 is the status. */
+#define RP(a)       (*(volatile u8 *)(a))
+#define RP_TX       0xFE00L
+#define RP_RX       0xFF00L
+#define RP_STATUS   0xFF01L
+#define RP_RESET    0xFF0FL
+#define RP_RXA      0x01
+#define RP_TXF      0x02
+#define RP_SPIN     2000                    /* status polls before giving up a frame */
+
+u8 fb_rp_sink;                              /* reads whose value nobody needs go here: C68 drops a (void) read */
+
+int fb_open(const char *device)
+{
+    (void)device;
+    if (RP(0xFF04L) != 'F' || RP(0xFF05L) != 'N')
+        return -7;                          /* ERR.NF: no board */
+    fb_rp_sink = RP(RP_RESET);              /* both FIFOs empty: start in step */
+    line = 1;
+    return 0;
+}
+
+void fb_close(void)
+{
+    line = -1;
+}
+
+static void put(const u8 *p, u16 n)
+{
+    while (n--) {
+        while (RP(RP_STATUS) & RP_TXF)
+            ;
+        fb_rp_sink = RP(RP_TX + *p++);
+    }
+}
+
+/* the next byte from the board, or -1 when none came within `frames` */
+static int get(short frames)
+{
+    int spin;
+
+    for (;;) {
+        for (spin = 0; spin < RP_SPIN; ++spin)
+            if (RP(RP_STATUS) & RP_RXA) {
+                ++fb_bytes_in;
+                return RP(RP_RX);
+            }
+        if (frames-- <= 0)
+            return -1;
+        mt_susjb(-1, 1, 0);                 /* give the other jobs a frame */
+    }
+}
+#else
 int fb_open(const char *device)
 {
     line = io_open(device, 0);
@@ -41,6 +96,12 @@ void fb_close(void)
         io_close(line);
     line = -1;
 }
+
+static void put(const u8 *p, u16 n)
+{
+    io_sstrg(line, -1, (void *)p, (short)n);
+}
+#endif
 
 void fb_begin(u8 device, u8 command)
 {
@@ -145,6 +206,7 @@ static u16 slip(u16 n)
     return w;
 }
 
+#ifndef FB_ROMPORT
 /* the next byte from the line, or -1 when none came within `frames` */
 static int get(short frames)
 {
@@ -155,6 +217,7 @@ static int get(short frames)
     ++fb_bytes_in;
     return (u8)c;
 }
+#endif
 
 int fb_call(void *reply, u16 max, u16 *got)
 {
@@ -169,7 +232,7 @@ int fb_call(void *reply, u16 max, u16 *got)
     while (get(0) >= 0)                     /* forget bytes left from an earlier call */
         ;
     w = slip(build());
-    io_sstrg(line, -1, wire, (short)w);
+    put(wire, w);
     fb_bytes_out += w;
 
     /* the reply: skip to the frame start, then collect until the frame end */

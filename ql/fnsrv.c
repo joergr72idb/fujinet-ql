@@ -146,7 +146,7 @@ int main(void)
         printf("fnsrv: cannot open ser2 (error %d)\n", r);
         return 1;
     }
-    printf("fnsrv: serving N1_-N8_ through ser2\n");
+    printf("fnsrv: serving N1_-N8_ through the " FB_LINE "\n");
     slots = (long *)(dd + DD_SLOTS);
     for (;;) {
         busy = 0;
