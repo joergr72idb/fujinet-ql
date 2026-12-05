@@ -6,6 +6,9 @@ through the ROM cartridge port J2. The board on J2 is the fujiversal pattern fro
 [fujinet-cpc](https://github.com/joergr72idb/fujinet-cpc): an RP2350B on the bus and an ESP32-S3 running
 FujiNet, joined by USB. The ROM on the board carries the driver, so a plain QL needs no `LBYTES`.
 
+**Target: a pure QL** - no Gold Card, no RAM or other expansion, nothing else in the ROM slot (decided
+2026-12-05: the friend's machine). Designs for expanded QLs are out of scope.
+
 Sources are marked: **[SM]** QL Service Manual (Sinclair Research), **[TG]** QL Technical Guide (Tebby,
 Karlin), both in the private reference library (`reference/ql/`); **[QL-SD]** the QL-SD manual and QL forum
 posts (links at the end). **[verify]** = not in our sources, to measure on a real QL.
@@ -146,6 +149,21 @@ J1). If it were, the board would drive against the CPU: then RDWL from J1 or a 4
 
 ## 5. Software on the QL
 
+**Mirrors on a pure QL.** An unexpanded QL "does not look at address lines A18 and A19" [TG 11.2], so
+$40000-$FFFFF repeat $00000-$3FFFF. Two consequences:
+
+- At boot QDOS looks for ROM headers in the cartridge slot *and* in the eight peripheral slots
+  $C0000-$DC000 [TG 11.3, 11.4]. Slot $CC000 is a mirror of $0C000: it shows **our header a second time**
+  [verify in sQLux and on the real QL]. The init routine therefore links the driver only if no 'FNQL'
+  block is in the driver list yet (the same search `network.c` and `fnsrv` do), and its BASIC procedures
+  must tolerate being linked twice (or the init skips them from the mirror: A3 = ROM base, $CC000 vs
+  $0C000).
+- Any read of a mirrored register ($4FE00+b, $8FF00, ...) acts on the board. Nothing on a pure QL reads
+  there in normal running; the boot RAM test probes above $40000 [verify: which addresses]. The design
+  tolerates it: the RX pop only happens when RXA was set (empty at boot), stray TX bytes are garbage
+  before the first SLIP END, which FujiNet's framing drops, and the driver's init reads $FF0F (clear both
+  FIFOs) before its first packet.
+
 1. **The board's ROM** ($C000): header, BASIC procedures (`FN_VER`, later `FN_MOUNT` etc.), and the init
    routine, which links `fndrv` straight from the ROM (it is already position independent) and starts
    the physical layer. No `LBYTES`, no `CALL`.
@@ -172,14 +190,13 @@ Before any board: **an sQLux model of the board**, as fujinet-cpc's CPCSE patch.
 
 - ROMOEH during writes (section 4) - decides whether the board needs RDWL from J1.
 - The friend's QL: board issue (pre-Issue 6 boards select the ROMs through links JU1-JU6 and IC17 [SM] -
-  does ROMOEH reach J2 the same way?), ROM version (JM/JS/Minerva), Gold Card / Super Gold Card. QL-SD
-  works with (S)GC [verify: how the GC's ROM shadowing treats $C000-$FFFF].
-- Partial decoding: "many QLs don't implement full address decoding, so the ROM socket address range gets
-  repeated" [QL forum]: an unexpanded QL ignores A18/A19 [TG 11.2], so $4C000, $8C000, $CC000 may hit
-  the port too - harmless for reads of the ROM, but **a mirror read of $4FE00+b would also send a
-  byte**. Expansion cards take their range with DSMCL; check what a RAM expansion does to the mirrors.
+  does ROMOEH reach J2 the same way?) and ROM version (JM/JS/Minerva): the ROM and driver must run on the
+  plain Sinclair ROMs, not only on Minerva (the emulator's ROM).
+- The mirrors (section 5): does the boot scan really find the header at $CC000, and what does the boot
+  RAM test read above $40000.
 - 5 V current from J2 VDD (section 3).
-- Coexistence: one ROM slot - no QL-SD at the same time (unless through a slot splitter).
+- If ROMOEH turns out to be high during writes: on a pure QL the expansion connector J1 is free, so
+  RDWL could come from there - but that means a second connector; avoid if the measurement allows.
 
 ## Sources
 
