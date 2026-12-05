@@ -30,8 +30,20 @@ for i in $(seq 60); do
 done
 curl -s -o /dev/null "http://127.0.0.1:$WEB_PORT/" || { echo "FujiNet-PC did not come up - $L/fujinet-pc.log"; exit 1; }
 
-make -s -C "$DEV" shot SER2="$B/pty/ql" DIR="$B/ql" FRAMES="$FRAMES" \
-    KEYS="wait 100; type exec_w win1_fntest; key RETURN" > /dev/null
+# TEST=fntest (default): the C test program. TEST=driver: the device driver from SuperBASIC.
+case "${TEST:-fntest}" in
+fntest) KEYS='wait 100; type exec_w win1_fntest; key RETURN' ;;
+driver) KEYS='wait 100; type a=respr(2048):lbytes win1_fndrv_bin,a:call a; key RETURN; wait 30; shot 1-linked;'
+        KEYS="$KEYS"' type exec win1_fnsrv; key RETURN; wait 100; shot 2-fnsrv;'
+        KEYS="$KEYS"' type open#3,"n1_tcp://127.0.0.1:6801/":print#3,"HELLO VIA N1_":input#3,a$:print a$:close#3; key RETURN; wait 100;'
+        KEYS="$KEYS"' type open_in#4,"n2_http://127.0.0.1:6802/hello.txt":input#4,b$:print b$:close#4; key RETURN'
+        FRAMES=${FRAMES_DRIVER:-2600} ;;
+*) echo "TEST: fntest or driver"; exit 2 ;;
+esac
+# make expands $ in command-line variables: double it
+KEYS=$(printf '%s' "$KEYS" | sed 's/\$/$$/g')
+make -s -C "$DEV" shot SER2="$B/pty/ql" DIR="$B/ql" FRAMES="$FRAMES" KEYS="$KEYS" > /dev/null
+for f in "$DEV"/build/shot-*.png; do [ -e "$f" ] && cp "$f" "$B/"; done
 cp "$DEV/build/shot.png" "$B/shot.png"
 cp "$DEV/build/logs/shot.log" "$L/shot.log"
 echo "screen: build/shot.png, serial line: build/logs/line.log"

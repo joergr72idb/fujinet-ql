@@ -36,11 +36,39 @@ folder (`DEV=` for another place), set up with its `tools/setup-linux.sh`.
 
 **Status 2026-12-05: PHASE 1 OK** (first run, ~30 s): the QL opened N:TCP and N:HTTP through FujiNet-PC,
 the echo and the file came back; 9 request/reply pairs, 164 bytes out, 133 in (`build/logs/line.log`).
-Next: the same as a QDOS device driver (`OPEN #3,"n1_..."` from SuperBASIC), see docs/plan.md.
+The QDOS device driver works too (below).
 
 **What phase 1 proves:** the FujiBus code and the driver logic on the QL. **Not** the serial speed:
 sQLux connects ser2 straight to the host, while a real QL receives through the 8049 IPC, which loses
 characters at higher baud rates. That is why the real interface is planned for the ROM port.
+
+## The device driver: `n1_` - `n8_` from SuperBASIC
+
+```basic
+a=RESPR(2048): LBYTES win1_fndrv_bin,a: CALL a      : REMark link the driver (no Toolkit II needed)
+EXEC win1_fnsrv                                     : REMark phase 1 physical layer (ser2)
+OPEN #3,"n1_tcp://127.0.0.1:6801/": PRINT #3,"HELLO VIA N1_": INPUT #3,a$: PRINT a$: CLOSE #3
+OPEN_IN #4,"n2_http://127.0.0.1:6802/hello.txt": INPUT #4,b$: PRINT b$: CLOSE #4
+```
+
+`n<unit>_<url>`: unit 1-8 is FujiNet's N1:-N8:, the rest is the URL (sent as `N1:TCP://...`, scheme in upper
+case). `OPEN` opens read/write (12), `OPEN_IN` read only (4, HTTP GET), `OPEN_NEW`/`OPEN_OVER` write (8).
+Every serial I/O call works on the channel (PRINT, INPUT, INKEY$, ...); the end of the connection is end of
+file. If FujiNet refuses the open, the first I/O reports "not found".
+
+Split along the lines of the QL Technical Guide (section 6):
+
+- `ql/fndrv.asm` (vasm, 464 bytes, position independent) - the **access layer**: open/close/I/O for
+  `n1_`-`n8_`. Each channel has an input and an output queue; the system routine IO.SERQ serves all serial
+  I/O from them. Open and close only mark the channel; a driver may not make I/O traps itself (2.2.3).
+- `ql/fnsrv.c` + `ql/fnq.s` (C68) - the **physical layer for phase 1**: a job that does the FujiNet open,
+  moves the queues through FujiBus over ser2 (NET WRITE, STATUS, READ), puts EOF in when the connection
+  ends, and finishes the close (sends the rest, NET CLOSE, releases the channel block). Queue operations
+  in supervisor mode, so they are atomic against the driver.
+- Phase 2 keeps `fndrv` as it is and replaces the job with a scheduler loop task that talks to the ROM port.
+
+`make test-driver` runs exactly the lines above in the emulator (step screenshots `build/shot-*.png`).
+Tested 2026-12-05: echo and HTTP GET both come back in SuperBASIC.
 
 ## Ports (127.0.0.1)
 
