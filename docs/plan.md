@@ -29,6 +29,12 @@ bus + ESP32-S3 running FujiNet, emulator first, then hardware).
 
 ## Open questions (check before any hardware design)
 
+- Sources so far (reference library `ql/`, private): the QL launch specification (SQPP, PDF p. 247-250) gives
+  full-duplex serial "at seven rates up to 9600 baud" (transmit alone to 19200) - an upper bound for SER2 on a
+  real QL, reception still through the 8049. It also says "ROM cartridge up to 32K": that was the 1984 plan;
+  production ROMs (JM/JS, Minerva) are 48K at $00000-$0BFFF, which leaves the cartridge 16K at $0C000-$0FFFF.
+  Confirm against a QL Technical Guide / Service Manual (not in the library yet).
+
 - ROM port timing at 7.5 MHz on the 68008: /ROMOE and address valid times vs. what the RP2350 can
   answer (the CPC's ROMDIS problem has no direct counterpart - the QL ROM port has no write line and
   no ROMDIS; the board only has to answer reads in its window).
