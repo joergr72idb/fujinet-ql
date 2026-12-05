@@ -58,11 +58,11 @@ static void net_open(char *ch)
     fb_param8(0);                               /* no translation */
     fb_data(url, (u16)(len + 1));
     r = fb_call(0, 0, &got);
-    printf("fnsrv: open %s mode %d: %s\n", url, ch[CH_MODE], r == FB_ACK ? "ok" : "failed");
     if (r == FB_ACK) {
         ch[CH_NETOPEN] = 1;
         ch[CH_STATE] = ST_OPEN;
-    } else {
+    } else {                                    /* only failures are shown: fnsrv's window lies under the programs' */
+        printf("fnsrv: open %s mode %d failed\n", url, ch[CH_MODE]);
         fnq_eof(ch);
         ch[CH_STATE] = ST_FAILED;
     }
@@ -128,7 +128,6 @@ static void net_close(long *slot, char *ch)
         fb_begin((u8)(FB_DEV_NETWORK + ch[CH_UNIT] - 1), FB_NET_CLOSE);
         fb_call(0, 0, &got);
     }
-    printf("fnsrv: N%d closed\n", ch[CH_UNIT]);
     fnq_release(slot, ch);
 }
 

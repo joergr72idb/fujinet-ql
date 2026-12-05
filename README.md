@@ -58,9 +58,10 @@ file. If FujiNet refuses the open, the first I/O reports "not found".
 
 Split along the lines of the QL Technical Guide (section 6):
 
-- `ql/fndrv.asm` (vasm, 464 bytes, position independent) - the **access layer**: open/close/I/O for
+- `ql/fndrv.asm` (vasm, 500 bytes, position independent) - the **access layer**: open/close/I/O for
   `n1_`-`n8_`. Each channel has an input and an output queue; the system routine IO.SERQ serves all serial
   I/O from them. Open and close only mark the channel; a driver may not make I/O traps itself (2.2.3).
+  A poll task counts the 50 Hz interrupts (long at $50 in the definition block): a frame clock for programs.
 - `ql/fnsrv.c` + `ql/fnq.s` (C68) - the **physical layer for phase 1**: a job that does the FujiNet open,
   moves the queues through FujiBus over ser2 (NET WRITE, STATUS, READ), puts EOF in when the connection
   ends, and finishes the close (sends the rest, NET CLOSE, releases the channel block). Queue operations

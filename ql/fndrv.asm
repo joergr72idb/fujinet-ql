@@ -29,6 +29,7 @@
 ; ---- system
 MT_INF      equ $00             ; TRAP #1: A0 = system variables
 MT_LIOD     equ $20             ; TRAP #1: link a device driver, A0 = its link ($18 in the block)
+MT_LPOLL    equ $1c             ; TRAP #1: link a 50/60 Hz poll task, A0 = its link ($08 in the block)
 MM_ALCHP    equ $c0             ; vector: allocate common heap, D1 = size -> A0 (cleared)
 IO_QSET     equ $dc             ; vector: set up a queue, A2 = queue, D1 = length
 IO_QEOF     equ $e4             ; vector: put EOF into queue A2
@@ -44,7 +45,8 @@ DD_CLOSE    equ $24
 DD_MAGIC    equ $28             ; 'FNQL': how the physical layer finds this block
 DD_VERSION  equ $2c             ; word
 DD_SLOTS    equ $30             ; 8 longs: channel block of unit 1-8, 0 = free
-DD_LEN      equ $50
+DD_TICKS    equ $50             ; long: counts the 50/60 Hz poll interrupts (a frame clock for programs)
+DD_LEN      equ $54
 
 ; ---- the channel definition block (CH_), offsets from its base
 CH_QIN      equ $18
@@ -78,14 +80,20 @@ init:       movem.l d1-d3/a0-a3,-(a7)
             move.l  a0,DD_OPEN(a3)
             lea     close(pc),a0
             move.l  a0,DD_CLOSE(a3)
+            lea     poll(pc),a0
+            move.l  a0,$0c(a3)
             move.l  #'FNQL',DD_MAGIC(a3)
-            move.w  #1,DD_VERSION(a3)
+            move.w  #2,DD_VERSION(a3)
+            clr.l   DD_TICKS(a3)
             lea     DD_SLOTS(a3),a0
             moveq   #7,d0
 .clr:       clr.l   (a0)+
             dbra    d0,.clr
             lea     $18(a3),a0          ; the I/O driver link
             moveq   #MT_LIOD,d0
+            trap    #1
+            lea     $08(a3),a0          ; the poll task link
+            moveq   #MT_LPOLL,d0
             trap    #1
             movem.l (a7)+,d1-d3/a0-a3
             moveq   #0,d0
@@ -200,6 +208,10 @@ open:       move.w  (a0),d0             ; length
 ; ---- close: A0 = channel block. The physical layer finishes it (see the top).
 close:      move.b  #ST_CLOSING,CH_STATE(a0)
             moveq   #0,d0
+            rts
+
+; ---- poll task, every frame (A3 = ddb): the frame clock
+poll:       addq.l  #1,DD_TICKS(a3)
             rts
 
 ; ---- I/O: standard IOSS registers, A0 = channel block

@@ -14,7 +14,7 @@ FRAMES=${FRAMES:-1500}
 WEB_PORT=${WEB_PORT:-8011}
 mkdir -p "$L"
 
-make -s -C "$K" ql
+[ "${TEST:-fntest}" = quest ] || make -s -C "$K" ql
 pids=""
 cleanup() { for p in $pids; do kill "$p" 2>/dev/null || true; done; wait 2>/dev/null || true; }
 trap cleanup EXIT INT TERM
@@ -38,11 +38,16 @@ driver) KEYS='wait 100; type a=respr(2048):lbytes win1_fndrv_bin,a:call a; key R
         KEYS="$KEYS"' type open#3,"n1_tcp://127.0.0.1:6801/":print#3,"HELLO VIA N1_":input#3,a$:print a$:close#3; key RETURN; wait 100;'
         KEYS="$KEYS"' type open_in#4,"n2_http://127.0.0.1:6802/hello.txt":input#4,b$:print b$:close#4; key RETURN'
         FRAMES=${FRAMES_DRIVER:-2600} ;;
-*) echo "TEST: fntest or driver"; exit 2 ;;
+quest)  # Quest of the Four's QL client (its Makefile: make shot): QLDIR holds quest, fndrv_bin, fnsrv
+        KEYS='wait 100; type a=respr(2048):lbytes win1_fndrv_bin,a:call a; key RETURN; wait 30;'
+        KEYS="$KEYS"' type exec win1_fnsrv; key RETURN; wait 100; type exec_w win1_quest; key RETURN;'
+        KEYS="$KEYS ${QUEST_KEYS:-}" ;;
+*) echo "TEST: fntest, driver or quest"; exit 2 ;;
 esac
 # make expands $ in command-line variables: double it
 KEYS=$(printf '%s' "$KEYS" | sed 's/\$/$$/g')
-make -s -C "$DEV" shot SER2="$B/pty/ql" DIR="$B/ql" FRAMES="$FRAMES" KEYS="$KEYS" > /dev/null
+make -s -C "$DEV" shot SER2="$B/pty/ql" DIR="${QLDIR:-$B/ql}" FRAMES="$FRAMES" KEYS="$KEYS" > /dev/null
+rm -f "$B"/shot-*.png
 for f in "$DEV"/build/shot-*.png; do [ -e "$f" ] && cp "$f" "$B/"; done
 cp "$DEV/build/shot.png" "$B/shot.png"
 cp "$DEV/build/logs/shot.log" "$L/shot.log"
