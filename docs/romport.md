@@ -165,7 +165,7 @@ $40000-$FFFFF repeat $00000-$3FFFF. Two consequences:
   FIFOs) before its first packet.
 
 1. **The board's ROM** ($C000): header, BASIC keywords (done 2026-12-05: `FN_INFO [#ch]`, `FN_GET url$
-   [,file$]`, the function `FN_LINK`; later `FN_MOUNT` etc.), and the init
+   [,file$] [,seconds]`, the function `FN_LINK`; later `FN_MOUNT` etc.), and the init
    routine, which links `fndrv` straight from the ROM (it is already position independent) and starts
    the physical layer. No `LBYTES`, no `CALL`.
 2. **Physical layer, step a:** `fnsrv` as it is, with `fujibus.c` on the port transport above, EXEC'd from

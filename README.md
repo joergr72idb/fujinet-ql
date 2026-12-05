@@ -66,8 +66,12 @@ The ROM also brings SuperBASIC keywords:
 FN_INFO                                             : REMark ROM, board, link, every unit in use
 FN_GET "http://127.0.0.1:6802/hello.txt"            : REMark download to #1 (first free unit)
 FN_GET "n3_http://host/file.txt","win1_file_txt"    : REMark ... or to a file: "9800 bytes"
+FN_GET "n1_tcp://host:port/",f$,10                  : REMark give up after 10 s without data
 PRINT FN_LINK                                       : REMark 1 = the board has a link to FujiNet
 ```
+
+`FN_GET url$ [,file$] [,seconds]`: the download stops with "not complete" when nothing came for `seconds`
+(default 30, 0 = wait for ever, at most 600); what came stays in the file.
 
 `FN_INFO #2` prints to another channel. A URL FujiNet cannot fetch (HTTP 404, TCP refused) gives
 "not found", for `FN_GET` and `OPEN`/`OPEN_IN` alike: an error in FujiNet's first STATUS, before any data,

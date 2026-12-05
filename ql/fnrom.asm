@@ -19,8 +19,9 @@
 ;
 ; SuperBASIC keywords (QDOS links them from the header before init; at the end of this file):
 ;   FN_INFO [#ch]          the ROM, the board, the link, and every unit in use with its state and URL
-;   FN_GET url$ [,file$]   download: url$ to the file, or to #1 without one. "http://..." takes the
-;                          first free unit, "n3_http://..." that unit
+;   FN_GET url$ [,file$] [,seconds]  download: url$ to the file, or to #1 without one.
+;                          "http://..." takes the first free unit, "n3_http://..." that unit. Gives up
+;                          with "not complete" when nothing came for seconds (default 30, 0 = never)
 ;   FN_LINK                function: 1 if the board has a link to FujiNet, else 0
 ;
 ; Port registers (romport.md, section 2), always through A5 = $FE00: an absolute short $FF01 would
@@ -569,6 +570,7 @@ IO_OPEN     equ $01             ; TRAP #2
 IO_CLOSE    equ $02
 IO_FSTRG    equ $03             ; TRAP #3
 IO_SSTRG    equ $07
+ERR_NC      equ -1
 ERR_NO      equ -6
 ERR_EF      equ -10
 ERR_BP      equ -15
@@ -795,32 +797,38 @@ t_none:     dc.b    "no units in use",10,0
 t_state:    dc.b    "?       opening open    eof     failed  closing "
             even
 
-; ---- FN_GET url$ [,file$]: the buffer (A4) holds the device name, the file name and the data.
-; D4 = 1: the unit is ours to choose, D5 = 1: to a file, D6 = the destination, A5 = the source,
-; D7 = bytes copied
+;---- FN_GET url$ [,file$] [,seconds]: the buffer (A4) holds the names, the data and the settings.
+; D5 = 1: to a file, D6 = the destination, A5 = the source, D7 = bytes copied. seconds: give up when
+; nothing came for that long (default GETIDLE, 0 = wait for ever); the rest stays in the file.
 G_NAME      equ     0                   ; word length, "n1_" + the URL
 G_FILE      equ     G_NAME+4+URLMAX
 G_DATA      equ     G_FILE+2+URLMAX
-G_LEN       equ     G_DATA+DATAMAX
+G_TIME      equ     G_DATA+DATAMAX      ; word: the idle timeout in frames, -1 = none
+G_AUTO      equ     G_TIME+2            ; word: 1 = the unit is ours to choose
+G_ENDP      equ     G_AUTO+2            ; long: A5 of the call (the last parameter)
+G_LEN       equ     G_ENDP+4
+GETIDLE     equ     30                  ; seconds
+GETMAX      equ     600                 ; seconds: the most a word of frames holds
 
 fn_get:     movem.l d4-d7/a4-a5,-(a7)
             move.l  #G_LEN,d1           ; the buffer first: CA.GTSTR's strings are only good until a trap
             bsr     alloc
             bne     .exit
             move.l  a0,a4
+            move.l  a5,G_ENDP(a4)       ; the CA. routines smash D4/D6: the state lives in the buffer
+            move.w  #GETIDLE*50,G_TIME(a4)
+            moveq   #0,d5
+            moveq   #ERR_BP,d0
+            cmp.l   a3,a5
+            beq     .free               ; no url$
+            lea     8(a3),a5            ; the parameters one at a time (TG 9.9)
             move.w  CA_GTSTR,a2
             jsr     (a2)
             bne     .free
-            moveq   #ERR_BP,d0
-            move.w  d3,d5
-            subq.w  #1,d5               ; 0: url$ alone, 1: url$ and file$
-            bmi     .free
-            cmp.w   #1,d5
-            bhi     .free
             ; url$: as it is if it starts with n1_..n8_, else "n1_" in front and the unit is ours
             lea     0(a6,a1.l),a0
             move.w  (a0)+,d1            ; its length
-            moveq   #0,d4
+            clr.w   G_AUTO(a4)
             cmp.w   #3,d1
             blo     .auto
             move.b  (a0),d0
@@ -833,10 +841,10 @@ fn_get:     movem.l d4-d7/a4-a5,-(a7)
             bhi     .auto
             cmp.b   #'_',2(a0)
             beq     .given
-.auto:      moveq   #1,d4
+.auto:      move.w  #1,G_AUTO(a4)
 .given:     lea     G_NAME+2(a4),a2
             moveq   #0,d2
-            tst.b   d4
+            tst.w   G_AUTO(a4)
             beq     .copy
             move.b  #'n',(a2)+
             move.b  #'1',(a2)+
@@ -851,12 +859,36 @@ fn_get:     movem.l d4-d7/a4-a5,-(a7)
             bra     .c3
 .c2:        move.b  (a0)+,(a2)+
 .c3:        dbra    d0,.c2
-            ; file$ after it on the stack (strings are word aligned)
+            ; then a string is file$, a number the seconds
+.parm:      addq.l  #8,a3
+            cmp.l   G_ENDP(a4),a3
+            bhs     .open
+            lea     8(a3),a5
+            moveq   #$0f,d0
+            and.b   1(a6,a3.l),d0       ; the parameter's type: 1 = string
+            cmp.b   #1,d0
+            beq     .file
+            move.w  CA_GTINT,a2
+            jsr     (a2)
+            bne     .free
+            moveq   #ERR_BP,d0
+            move.w  0(a6,a1.l),d1
+            cmp.w   #GETMAX,d1
+            bhi     .free               ; also below 0
+            mulu    #50,d1
+            subq.w  #1,d1               ; 0 seconds: -1, no timeout
+            bpl     .t1
+            moveq   #-1,d1
+            bra     .t2
+.t1:        addq.w  #1,d1
+.t2:        move.w  d1,G_TIME(a4)
+            bra     .parm
+.file:      moveq   #ERR_BP,d0
             tst.w   d5
-            beq     .open
-            addq.w  #1,d1
-            and.w   #$fffe,d1
-            lea     2(a1,d1.w),a1
+            bne     .free               ; one file$ only
+            move.w  CA_GTSTR,a2
+            jsr     (a2)
+            bne     .free
             lea     0(a6,a1.l),a0
             move.w  (a0)+,d0
             cmp.w   #URLMAX,d0
@@ -867,6 +899,8 @@ fn_get:     movem.l d4-d7/a4-a5,-(a7)
             bra     .f3
 .f2:        move.b  (a0)+,(a2)+
 .f3:        dbra    d0,.f2
+            moveq   #1,d5
+            bra     .parm
             ; the source: n<unit>_<url>, read only; the next unit while one is in use
 .open:      lea     G_NAME(a4),a0
             moveq   #IO_OPEN,d0
@@ -875,7 +909,7 @@ fn_get:     movem.l d4-d7/a4-a5,-(a7)
             trap    #2
             tst.l   d0
             beq     .opened
-            tst.b   d4
+            tst.w   G_AUTO(a4)
             beq     .free
             cmp.l   #ERR_IU,d0
             bne     .free
@@ -901,13 +935,18 @@ fn_get:     movem.l d4-d7/a4-a5,-(a7)
             ; copy until end of file
 .loop:      moveq   #IO_FSTRG,d0
             move.w  #DATAMAX,d2
-            moveq   #-1,d3
+            move.w  G_TIME(a4),d3       ; nothing for that long: ERR.NC "not complete"
+            ext.l   d3
             move.l  a5,a0
             lea     G_DATA(a4),a1
             trap    #3
             move.l  d0,d4               ; how it ended
             and.l   #$ffff,d1
             beq     .got
+            cmp.l   #ERR_NC,d4          ; some came within the time: go on
+            bne     .some
+            moveq   #0,d4
+.some:
             add.l   d1,d7
             move.w  d1,d2
             moveq   #IO_SSTRG,d0
