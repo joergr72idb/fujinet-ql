@@ -58,6 +58,7 @@ tools/sqlux.sh build          # once: the kit's sQLux + the board patch -> build
 make test-rom                 # PHASE 1 OK through the ROM port (fntestp)
 make test-rom-driver          # n1_/n2_ from SuperBASIC - no LBYTES, the ROM linked the driver
 make test-rom-basic           # the ROM's SuperBASIC keywords (below); FN_GET's file checked byte for byte
+RAMTOP=256 WIN_SIZE=2x make run-rom   # the board in a window (128K QL, FujiNet-PC, test servers): try them
 ```
 
 The ROM also brings SuperBASIC keywords:

@@ -70,7 +70,14 @@ quest)  # Quest of the Four's QL client (its Makefile: make shot): QLDIR holds q
         KEYS="$KEYS ${QUEST_KEYS:-}" ;;
 *) echo "TEST: fntest, driver, basic or quest"; exit 2 ;;
 esac
-# RUN=1 with TEST=quest: the emulator in a window to play (the same setup, the lines typed at boot)
+# RUN=1 with TEST=quest: the emulator in a window to play (the same setup, the lines typed at boot).
+# RUN=1 with TEST=basic: the board in a window to try the keywords (FN_INFO typed at boot)
+if [ -n "${RUN:-}" ] && [ "$TEST" = basic ]; then
+    echo "sQLux is starting - close its window to stop everything"
+    echo "try: FN_INFO / FN_GET \"http://127.0.0.1:6802/big.txt\" / FN_GET \"http://127.0.0.1:6802/hello.txt\",\"win1_h_txt\" / PRINT FN_LINK"
+    make -s -C "$DEV" run DIR="${QLDIR:-$B/ql}" BOOT="fn_info" > "$L/run.log" 2>&1
+    exit 0
+fi
 if [ -n "${RUN:-}" ] && [ "$TEST" = quest ]; then
     echo "sQLux is starting - close its window to stop everything"
     if [ -n "$P" ]; then BOOT="exec_w win1_quest"
