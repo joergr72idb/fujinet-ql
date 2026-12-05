@@ -22,6 +22,7 @@
 
 /* fndrv.asm: driver definition block and channel block offsets */
 #define DD_SLOTS    0x30
+#define DD_FLAGS    0x54
 #define CH_UNIT     0x20
 #define CH_STATE    0x21
 #define CH_MODE     0x22
@@ -41,6 +42,8 @@ long fnq_give(char *ch, char *buf, long n);
 long fnq_space(char *ch);
 void fnq_eof(char *ch);
 void fnq_release(long *slot, char *ch);
+
+char *_endmsg = 0;                              /* a background job: no "press a key" at the end */
 
 static char buf[520];
 static char url[260];
@@ -139,6 +142,10 @@ int main(void)
 
     if (!dd) {
         printf("fnsrv: fndrv is not linked - LBYTES and CALL it first\n");
+        return 1;
+    }
+    if (dd[DD_FLAGS] & 1) {
+        printf("fnsrv: the FujiNet ROM serves N1_-N8_ itself - not needed\n");
         return 1;
     }
     r = fb_open("ser2ir");

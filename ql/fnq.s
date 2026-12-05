@@ -87,10 +87,13 @@ _fnq_space:
         move.l  sysvars,a6
         trap    #0
         move.l  $18(a0),a2
-        move.w  $DE,a4                  ; IO.QTEST
+        move.w  $DE,a4                  ; IO.QTEST: D2 = free space, but only if the queue holds bytes
         jsr     (a4)
         andi.w  #$DFFF,sr
-        moveq   #0,d0
+        tst.l   d0
+        beq     space1
+        move.w  #2032,d2                ; empty (ERR.NC): nearly all of fndrv's 2048 (QINLEN-16)
+space1: moveq   #0,d0
         move.w  d2,d0
         movem.l (a7)+,d2-d3/a2-a6
         rts

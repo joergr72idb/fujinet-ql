@@ -48,8 +48,10 @@ The real interface goes on the ROM cartridge port J2: an RP2350B + ESP32-S3 boar
 driver, bytes to FujiNet sent as reads of `$FE00+byte` (the port has no write line), received from `$FF00`.
 Design, J2 pinout and open questions: [docs/romport.md](docs/romport.md).
 
-**The board as an sQLux model works (2026-12-05):** `ql/fnrom.asm` is the board's ROM (links the driver at
-boot), `emulator/sqlux-fujinet-rom.patch` the board (registers $FE00-$FFFF, bytes to FujiNet-PC).
+**The board as an sQLux model works (2026-12-05):** `ql/fnrom.asm` is the board's ROM (1.7K): it links the
+driver at boot *and* is the physical layer (a scheduler loop task) - no job, no LBYTES: boot and `OPEN`.
+`emulator/sqlux-fujinet-rom.patch` is the board (registers $FE00-$FFFF, bytes to FujiNet-PC). The Quest of
+the Four map loads in ~1.3 s instead of ~7 s over ser2.
 
 ```sh
 tools/sqlux.sh build          # once: the kit's sQLux + the board patch -> build/sqlux-build/sqlux

@@ -169,9 +169,12 @@ $40000-$FFFFF repeat $00000-$3FFFF. Two consequences:
    the physical layer. No `LBYTES`, no `CALL`.
 2. **Physical layer, step a:** `fnsrv` as it is, with `fujibus.c` on the port transport above, EXEC'd from
    win1_ or started by the ROM. Proves the board with the code that works today.
-3. **Physical layer, step b:** a scheduler loop task in the ROM (assembler, MT.LSCHD) instead of the job:
-   the same states as `fnsrv` (OPENING/OPEN/CLOSING), non-blocking - one step per pass. Then the whole
-   interface is in the ROM.
+3. **Physical layer, step b - done 2026-12-05:** a scheduler loop task in the ROM (`ql/fnrom.asm`,
+   MT.LSCHD) instead of the job: the same states as `fnsrv` (OPENING/OPEN/CLOSING). One FujiBus
+   transaction at a time; a pass sends up to 4 requests and polls ~5 ms for each reply, a late reply is
+   collected on later passes (10 s timeout). 64 bytes of stack, A3 changed by the queue vectors - the
+   block lives in A4, the port base in A5. The ROM sets bit 0 of DD_FLAGS; `fnsrv` then refuses to start.
+   The whole interface is in the ROM now (1.7K): plug in, boot, `OPEN #3,"n1_tcp://..."`.
 4. **Later:** FujiNet's disks as a QDOS directory device (`FN1_`?), CONFIG for the QL.
 
 ## 6. Emulator first
@@ -186,10 +189,18 @@ at boot with its block in the common heap. `fujibus.c -DFB_ROMPORT` gives `fntes
 HTTP from SuperBASIC, no LBYTES) pass; Quest of the Four's QL client plays over it (`make shot LINE=rom`
 there). The A18/A19 mirrors are not modelled (sQLux maps RAM up to RAMTOP, nothing repeats).
 
-Speed, emulated at real QL speed (SPEED = 1): FujiNet answers in ~2 ms; the QL takes 300-400 ms to move a
-512-byte READ from `fnsrvp` through the driver queue into the program - the Quest map loads in about half
-the ser2 time. The line is no longer the limit: the C byte loop, the 512-byte queues and `fnsrv`'s
-2-frame idle pause are. To tune in step b (the ROM scheduler task).
+Speed, emulated at real QL speed (SPEED = 1), the Quest of the Four map (4 KB):
+
+| Physical layer | Map |
+|---|---|
+| phase 1: `fnsrv`, ser2 at 9600 baud | ~7 s |
+| `fnsrvp` (C job) through the port, 512-byte queues | ~3.5 s |
+| ROM scheduler task, 512-byte input queue | ~2 s (136-byte READs: the queue was the limit) |
+| ROM scheduler task, **2K input queue** | **~1.3 s** (512-byte READs; the rest is the client's own work) |
+
+Two bugs found on the way, both now fixed: IO.QTEST reports the free space in D2 only when the queue holds
+bytes (an empty queue returns ERR.NC and leaves D2 alone - `fnq.s` had it too, by luck harmless); and a
+helper that clobbered the register the STATUS count was in.
 
 C68 note: `(void)*(volatile u8 *)a` is dropped by the compiler - a register read for its side effect
 must store the value (`fb_rp_sink`).

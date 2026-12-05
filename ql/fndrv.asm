@@ -46,7 +46,8 @@ DD_MAGIC    equ $28             ; 'FNQL': how the physical layer finds this bloc
 DD_VERSION  equ $2c             ; word
 DD_SLOTS    equ $30             ; 8 longs: channel block of unit 1-8, 0 = free
 DD_TICKS    equ $50             ; long: counts the 50/60 Hz poll interrupts (a frame clock for programs)
-DD_LEN      equ $54
+DD_FLAGS    equ $54             ; byte: bit 0 = the ROM's scheduler task is the physical layer (no fnsrv)
+DD_LEN      equ $56
 
 ; ---- the channel definition block (CH_), offsets from its base
 CH_QIN      equ $18
@@ -58,9 +59,10 @@ CH_NETOPEN  equ $23             ; byte: set by the physical layer once FujiNet's
 CH_URLLEN   equ $24             ; word
 CH_URL      equ $26             ; the devicespec, "N1:TCP://..." (URLMAX bytes)
 URLMAX      equ 256
-QLEN        equ 512             ; bytes per queue
+QINLEN      equ 2048            ; bytes in the input queue: room for big NET READs
+QLEN        equ 512             ; bytes in the output queue
 CH_INQ      equ CH_URL+URLMAX   ; $126
-CH_OUTQ     equ CH_INQ+$10+QLEN+2
+CH_OUTQ     equ CH_INQ+$10+QINLEN+2
 CH_LEN      equ CH_OUTQ+$10+QLEN+2
 
 ST_OPENING  equ 1               ; open requested, physical layer not done yet
@@ -92,8 +94,9 @@ setup:      lea     io(pc),a0
             lea     poll(pc),a0
             move.l  a0,$0c(a3)
             move.l  #'FNQL',DD_MAGIC(a3)
-            move.w  #2,DD_VERSION(a3)
+            move.w  #3,DD_VERSION(a3)
             clr.l   DD_TICKS(a3)
+            clr.w   DD_FLAGS(a3)
             lea     DD_SLOTS(a3),a0
             moveq   #7,d0
 .clr:       clr.l   (a0)+
@@ -146,7 +149,7 @@ open:       move.w  (a0),d0             ; length
             move.l  a3,-(a7)
             lea     CH_INQ(a0),a2
             move.l  a2,CH_QIN(a0)
-            move.l  #QLEN,d1
+            move.l  #QINLEN,d1
             move.w  IO_QSET,a1
             jsr     (a1)
             lea     CH_OUTQ(a0),a2
