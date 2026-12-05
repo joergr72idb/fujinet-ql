@@ -42,6 +42,12 @@ The QDOS device driver works too (below).
 sQLux connects ser2 straight to the host, while a real QL receives through the 8049 IPC, which loses
 characters at higher baud rates. That is why the real interface is planned for the ROM port.
 
+## Phase 2: the ROM port (design)
+
+The real interface goes on the ROM cartridge port J2: an RP2350B + ESP32-S3 board whose ROM carries the
+driver, bytes to FujiNet sent as reads of `$FE00+byte` (the port has no write line), received from `$FF00`.
+Design, J2 pinout and open questions: [docs/romport.md](docs/romport.md). Next: the board as an sQLux model.
+
 ## The device driver: `n1_` - `n8_` from SuperBASIC
 
 ```basic

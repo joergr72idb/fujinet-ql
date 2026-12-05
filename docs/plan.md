@@ -27,6 +27,10 @@ bus + ESP32-S3 running FujiNet, emulator first, then hardware).
    memory map.
 3. **Hardware** - a fujiversal-style ROM-port board, tested on the friend's real QL.
 
+**Phase 1 done 2026-12-05** (FujiBus over ser2, driver `n1_`-`n8_`, Quest of the Four's QL client runs on it).
+**Phase 2 design: [romport.md](romport.md)** (2026-12-05): J2 pinout from the Service Manual, register map
+(writes as reads, as QL-SD), board, timing to measure, the sQLux model as the next step.
+
 ## Open questions (check before any hardware design)
 
 - Sources so far (reference library `ql/`, private): the QL launch specification (SQPP, PDF p. 247-250) gives
