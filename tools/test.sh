@@ -44,6 +44,13 @@ quest)  # Quest of the Four's QL client (its Makefile: make shot): QLDIR holds q
         KEYS="$KEYS ${QUEST_KEYS:-}" ;;
 *) echo "TEST: fntest, driver or quest"; exit 2 ;;
 esac
+# RUN=1 with TEST=quest: the emulator in a window to play (the same setup, the lines typed at boot)
+if [ -n "${RUN:-}" ] && [ "$TEST" = quest ]; then
+    echo "sQLux is starting - close its window to stop everything"
+    make -s -C "$DEV" run SER2="$B/pty/ql" DIR="$QLDIR" \
+        BOOT='a=respr(2048):lbytes win1_fndrv_bin,a:call a:exec win1_fnsrv:exec_w win1_quest' > "$L/run.log" 2>&1
+    exit 0
+fi
 # make expands $ in command-line variables: double it
 KEYS=$(printf '%s' "$KEYS" | sed 's/\$/$$/g')
 make -s -C "$DEV" shot SER2="$B/pty/ql" DIR="${QLDIR:-$B/ql}" FRAMES="$FRAMES" KEYS="$KEYS" > /dev/null
