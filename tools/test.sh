@@ -65,8 +65,9 @@ basic)  [ -n "$P" ] || { echo "TEST=basic needs PORT=rom (the keywords are in th
         KEYS="$KEYS"' type fn_get "n1_tcp://127.0.0.1:6801/",2: print "timeout?"; key RETURN; wait 300;'
         KEYS="$KEYS"' type fn_info; key RETURN; wait 50'
         FRAMES=${FRAMES_BASIC:-4500} ;;
-quest)  # Quest of the Four's QL client (its Makefile: make shot): QLDIR holds quest, fndrv_bin, fnsrv, fnsrvp
-        KEYS="wait 100; $LINK $SRV type exec_w win1_quest; key RETURN;"
+quest)  # Quest of the Four's QL client (its Makefile: make shot): QLDIR holds quest, fndrv_bin, fnsrv, fnsrvp.
+        # PROG=name runs another client program from QLDIR the same way (e.g. Retro Weather's weather).
+        KEYS="wait 100; $LINK $SRV type exec_w win1_${PROG:-quest}; key RETURN;"
         KEYS="$KEYS ${QUEST_KEYS:-}" ;;
 *) echo "TEST: fntest, driver, basic or quest"; exit 2 ;;
 esac
@@ -80,8 +81,8 @@ if [ -n "${RUN:-}" ] && [ "$TEST" = basic ]; then
 fi
 if [ -n "${RUN:-}" ] && [ "$TEST" = quest ]; then
     echo "sQLux is starting - close its window to stop everything"
-    if [ -n "$P" ]; then BOOT="exec_w win1_quest"
-    else BOOT='a=respr(2048):lbytes win1_fndrv_bin,a:call a:exec win1_fnsrv:exec_w win1_quest'; fi
+    if [ -n "$P" ]; then BOOT="exec_w win1_${PROG:-quest}"
+    else BOOT="a=respr(2048):lbytes win1_fndrv_bin,a:call a:exec win1_fnsrv:exec_w win1_${PROG:-quest}"; fi
     make -s -C "$DEV" run SER2="$SER2_DEV" DIR="$QLDIR" BOOT="$BOOT" > "$L/run.log" 2>&1
     exit 0
 fi
