@@ -1,7 +1,7 @@
 /* fnsrv.c - the physical layer of fndrv for phase 1: a job that serves the N1_-N8_ channels
  * through FujiBus over ser2 (ql/fujibus.c).
  *
- *   a=RESPR(2048): LBYTES win1_fndrv_bin,a: CALL a      link the driver (ql/fndrv.asm)
+ *   a=RESPR(2048): LBYTES win1_fndrv_bin,a: CALL a      link the driver (ql/fndrv.s)
  *   EXEC win1_fnsrv                                     start this job (runs until removed)
  *
  * For each channel the driver has open, the job does what the driver may not do itself (no I/O
@@ -20,7 +20,7 @@
 #include <qdos.h>
 #include "fujibus.h"
 
-/* fndrv.asm: driver definition block and channel block offsets */
+/* fndrv.s: driver definition block and channel block offsets */
 #define DD_SLOTS    0x30
 #define DD_FLAGS    0x54
 #define CH_UNIT     0x20

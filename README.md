@@ -48,7 +48,7 @@ The real interface goes on the ROM cartridge port J2: an RP2350B + ESP32-S3 boar
 driver, bytes to FujiNet sent as reads of `$FE00+byte` (the port has no write line), received from `$FF00`.
 Design, J2 pinout and open questions: [docs/romport.md](docs/romport.md).
 
-**The board as an sQLux model works (2026-12-05):** `ql/fnrom.asm` is the board's ROM (2.8K): it links the
+**The board as an sQLux model works (2026-12-05):** `ql/fnrom.s` is the board's ROM (2.8K): it links the
 driver at boot *and* is the physical layer (a scheduler loop task) - no job, no LBYTES: boot and `OPEN`.
 `emulator/sqlux-fujinet-rom.patch` is the board (registers $FE00-$FFFF, bytes to FujiNet-PC). The Quest of
 the Four map loads in ~1.3 s instead of ~7 s over ser2.
@@ -94,7 +94,7 @@ file. If FujiNet refuses the open, the first I/O reports "not found".
 
 Split along the lines of the QL Technical Guide (section 6):
 
-- `ql/fndrv.asm` (vasm, 500 bytes, position independent) - the **access layer**: open/close/I/O for
+- `ql/fndrv.s` (GNU as, 510 bytes, position independent) - the **access layer**: open/close/I/O for
   `n1_`-`n8_`. Each channel has an input and an output queue; the system routine IO.SERQ serves all serial
   I/O from them. Open and close only mark the channel; a driver may not make I/O traps itself (2.2.3).
   A poll task counts the 50 Hz interrupts (long at $50 in the definition block): a frame clock for programs.

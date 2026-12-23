@@ -1,19 +1,24 @@
 # fujinet-ql - FujiNet for the Sinclair QL. The QL programs are built with the QL kit:
-# DEV = ../development-kit-ql-and-fujinet (xtc68 + C68, vasm, sQLux).
+# DEV = ../development-kit-ql-and-fujinet (xtc68 + C68, sQLux); GNU as for the 68000 from apt
+# (binutils-m68k-linux-gnu) for the driver and the ROM, as in the kit since v1.1.
 DEV  ?= $(CURDIR)/../development-kit-ql-and-fujinet
 QCC  := $(DEV)/opt/xtc68/bin/qcc
 export PATH := $(DEV)/opt/xtc68/bin:$(PATH)
 
 .PHONY: ql test test-driver test-rom test-rom-driver test-rom-basic run-rom clean
 .DELETE_ON_ERROR:
-VASM := $(DEV)/opt/vasm/vasmm68k_mot
+M68K_AS      ?= m68k-linux-gnu-as
+M68K_OBJCOPY ?= m68k-linux-gnu-objcopy
 
 ql: build/ql/fntest build/ql/fndrv_bin build/ql/fnsrv build/ql/fnsrvp build/ql/fntestp build/fnrom.rom
 
 # phase 2: the ROM of the ROM-port board, and the programs built for the port (-DFB_ROMPORT)
-build/fnrom.rom: ql/fnrom.asm ql/fndrv.asm
+# the ROM must end below $3E00: the board's registers are at $FE00 (GNU as cannot test it in .if)
+build/fnrom.rom: ql/fnrom.s ql/fndrv.s
 	mkdir -p build
-	$(VASM) -quiet -Fbin -m68000 -Iql -o $@ $<
+	$(M68K_AS) -m68000 -Iql -o build/fnrom.o $<
+	$(M68K_OBJCOPY) -O binary build/fnrom.o $@
+	@[ $$(stat -c %s $@) -le $$((0x3e00)) ] || { echo "the ROM reaches the board's registers at \$$FE00"; rm -f $@; exit 1; }
 
 build/ql/fnsrvp: ql/fnsrv.c ql/fnq.s ql/fujibus.c ql/fujibus.h
 	mkdir -p build/ql
@@ -27,9 +32,10 @@ build/ql/fntest: ql/fntest.c ql/fujibus.c ql/fujibus.h
 	mkdir -p build/ql
 	$(QCC) -O -Iql -o $@ ql/fntest.c ql/fujibus.c
 
-build/ql/fndrv_bin: ql/fndrv.asm
+build/ql/fndrv_bin: ql/fndrv.s
 	mkdir -p build/ql
-	$(VASM) -quiet -Fbin -m68000 -o $@ $<
+	$(M68K_AS) -m68000 -o build/ql/fndrv.o $<
+	$(M68K_OBJCOPY) -O binary build/ql/fndrv.o $@
 
 build/ql/fnsrv: ql/fnsrv.c ql/fnq.s ql/fujibus.c ql/fujibus.h
 	mkdir -p build/ql
@@ -56,4 +62,4 @@ run-rom: ql
 	PORT=rom TEST=basic RUN=1 tools/test.sh
 
 clean:
-	rm -rf build/ql build/shot.png build/fnrom.rom
+	rm -rf build/ql build/shot.png build/fnrom.rom build/fnrom.o

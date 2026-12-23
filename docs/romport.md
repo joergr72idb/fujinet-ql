@@ -1,6 +1,6 @@
 # Phase 2: FujiNet on the QL's ROM port - design (draft, 2026-12-05)
 
-The phase 1 driver (`ql/fndrv.asm`) and the FujiBus code (`ql/fujibus.c`) stay as they are. Phase 2
+The phase 1 driver (`ql/fndrv.s`) and the FujiBus code (`ql/fujibus.c`) stay as they are. Phase 2
 replaces their transport: instead of ser2 (9600 baud, reception through the 8049 IPC), FujiBus bytes go
 through the ROM cartridge port J2. The board on J2 is the fujiversal pattern from
 [fujinet-cpc](https://github.com/joergr72idb/fujinet-cpc): an RP2350B on the bus and an ESP32-S3 running
@@ -49,7 +49,7 @@ The port can only be read, and the board cannot stretch a cycle.
   range wins. The 48K system ROM is 0-$BFFF [SM: 32K + 16K ROM, IC33/IC34].
 - **ROM header:** $4AFB0001 at the base, then relative pointers to the BASIC procedure list and the init
   routine, then a description string; init runs in user mode, must keep A6 and restore A0/A3, max 128
-  bytes of stack; all code position independent [TG 11.4]. The kit's `samples/romhello.asm` already does
+  bytes of stack; all code position independent [TG 11.4]. The kit's `samples/romhello.s` already does
   this in sQLux.
 - **Writes:** none on this port. Data from the QL to the board travels in the **address** of a read, as
   QL-SD does it: "a write of one single byte ... is initiated by a read access to a specific register
@@ -170,7 +170,7 @@ $40000-$FFFFF repeat $00000-$3FFFF. Two consequences:
    the physical layer. No `LBYTES`, no `CALL`.
 2. **Physical layer, step a:** `fnsrv` as it is, with `fujibus.c` on the port transport above, EXEC'd from
    win1_ or started by the ROM. Proves the board with the code that works today.
-3. **Physical layer, step b - done 2026-12-05:** a scheduler loop task in the ROM (`ql/fnrom.asm`,
+3. **Physical layer, step b - done 2026-12-05:** a scheduler loop task in the ROM (`ql/fnrom.s`,
    MT.LSCHD) instead of the job: the same states as `fnsrv` (OPENING/OPEN/CLOSING). One FujiBus
    transaction at a time; a pass sends up to 4 requests and polls ~5 ms for each reply, a late reply is
    collected on later passes (10 s timeout). 64 bytes of stack, A3 changed by the queue vectors - the
@@ -184,7 +184,7 @@ Before any board: **an sQLux model of the board**, as fujinet-cpc's CPCSE patch.
 
 **Status 2026-12-05: works.** `emulator/sqlux-fujinet-rom.patch` (`fnrom.c`: the registers of section 2,
 the byte stream on a host serial device, `FUJINET = <device>` in sqlux.ini), built by `tools/sqlux.sh
-build` from the QL kit's sQLux source. `ql/fnrom.asm` is the board's ROM (2.8K): it links `fndrv`
+build` from the QL kit's sQLux source. `ql/fnrom.s` is the board's ROM (2.8K): it links `fndrv`
 at boot with its block in the common heap. `fujibus.c -DFB_ROMPORT` gives `fntestp` and `fnsrvp`.
 `make test-rom` (PHASE 1 OK, the same 164/133 bytes as over ser2) and `make test-rom-driver` (echo and
 HTTP from SuperBASIC, no LBYTES) and `make test-rom-basic` (the keywords) pass; Quest of the Four's QL client plays over it (`make shot LINE=rom`
