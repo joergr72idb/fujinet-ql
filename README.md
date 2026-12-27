@@ -1,16 +1,26 @@
 # FujiNet for the Sinclair QL
 
+> **Made with AI:** most of this project was built together with Claude, Anthropic's AI assistant:
+> much of the code, the documentation and the texts. The idea, the testing and the decisions about
+> what goes in are mine. If you'd rather not spend your time on AI-assisted work, that's completely
+> fine - thanks for stopping by!
+
+> **Not an official FujiNet project.** This is a private experiment, not made or endorsed by the FujiNet
+> team: a try to use the same network code on the Sinclair QL as on the machines that have a FujiNet, for
+> example in [Quest of the Four](https://github.com/joergr72idb/quest-of-the-four), where all clients
+> share one C core. The official project is [fujinet.online](https://fujinet.online/).
+
+> **Status: works in the emulator only.** The driver, the ROM and the SuperBASIC keywords run in sQLux
+> against FujiNet-PC. No board exists yet, and nothing here has run on a real QL.
+
 A FujiNet interface for the Sinclair QL, built emulator first - the same path as
-[fujinet-cpc](https://github.com/joergr72idb/fujinet-cpc): the QL talks FujiBus (SLIP-framed
+fujinet-cpc (FujiNet for the Amstrad CPC, not public yet): the QL talks FujiBus (SLIP-framed
 packets, fujinet-firmware's RS232 bus) to FujiNet-PC, later to a real FujiNet.
 
 The plan and the reasons behind it: [docs/plan.md](docs/plan.md) (the QL kit's
 `docs/fujinet-plan.md`, continued here).
 
-**Vibe coded:** generated with [Claude Code](https://claude.com/claude-code) from prompts; every
-commit carries a `Co-Authored-By: Claude` line.
-
-## Phase 1: FujiBus over SER2 (now)
+## Phase 1: FujiBus over SER2
 
 ```
  sQLux (QL)                 tools/ptybridge.py            FujiNet-PC (RS232)        tools/test_servers.py

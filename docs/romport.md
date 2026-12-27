@@ -3,7 +3,7 @@
 The phase 1 driver (`ql/fndrv.s`) and the FujiBus code (`ql/fujibus.c`) stay as they are. Phase 2
 replaces their transport: instead of ser2 (9600 baud, reception through the 8049 IPC), FujiBus bytes go
 through the ROM cartridge port J2. The board on J2 is the fujiversal pattern from
-[fujinet-cpc](https://github.com/joergr72idb/fujinet-cpc): an RP2350B on the bus and an ESP32-S3 running
+fujinet-cpc (not public yet): an RP2350B on the bus and an ESP32-S3 running
 FujiNet, joined by USB. The ROM on the board carries the driver, so a plain QL needs no `LBYTES`.
 
 **Target: a pure QL** - no Gold Card, no RAM or other expansion, nothing else in the ROM slot (decided
