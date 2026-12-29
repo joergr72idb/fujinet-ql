@@ -10,6 +10,7 @@
         .globl  _fnq_give
         .globl  _fnq_space
         .globl  _fnq_eof
+        .globl  _fnq_state
         .globl  _fnq_release
 
 ; long fnq_find(void) - the driver definition block of fndrv ('FNQL'), or 0
@@ -109,6 +110,18 @@ _fnq_eof:
         jsr     (a4)
         andi.w  #$DFFF,sr
         movem.l (a7)+,d2-d3/a2-a6
+        rts
+
+; void fnq_state(char *ch, long state) - the channel's new state, unless the program has closed it
+; meanwhile (ST_CLOSING = 5): the job must not lose that, or the unit stays in use for ever
+_fnq_state:
+        move.l  4(a7),a0
+        move.l  8(a7),d1
+        trap    #0
+        cmpi.b  #5,$21(a0)              ; CH_STATE
+        beq     state9
+        move.b  d1,$21(a0)
+state9: andi.w  #$DFFF,sr
         rts
 
 ; void fnq_release(long *slot, char *ch) - free the slot, release the channel block (MM.RECHP)

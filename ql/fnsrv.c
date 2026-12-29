@@ -41,6 +41,7 @@ long fnq_take(char *ch, char *buf, long max);
 long fnq_give(char *ch, char *buf, long n);
 long fnq_space(char *ch);
 void fnq_eof(char *ch);
+void fnq_state(char *ch, long state);
 void fnq_release(long *slot, char *ch);
 
 char *_endmsg = 0;                              /* a background job: no "press a key" at the end */
@@ -63,11 +64,10 @@ static void net_open(char *ch)
     r = fb_call(0, 0, &got);
     if (r == FB_ACK) {
         ch[CH_NETOPEN] = 1;
-        ch[CH_STATE] = ST_OPEN;
-    } else {                                    /* only failures are shown: fnsrv's window lies under the programs' */
-        printf("fnsrv: open %s mode %d failed\n", url, ch[CH_MODE]);
+        fnq_state(ch, ST_OPEN);
+    } else {                                    /* the program gets "not found"; no message: it would lie on its screen */
         fnq_eof(ch);
-        ch[CH_STATE] = ST_FAILED;
+        fnq_state(ch, ST_FAILED);
     }
 }
 
@@ -106,7 +106,7 @@ static int net_receive(char *ch)
     if (!waiting) {
         if (!st[2]) {                           /* not connected any more: end of file */
             fnq_eof(ch);
-            ch[CH_STATE] = ST_EOF;
+            fnq_state(ch, ST_EOF);
         }
         return 0;
     }
